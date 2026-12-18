@@ -16,6 +16,7 @@ export const LETRA = { mob: 'V', offshore: 'E', overlap: 'R', demob: 'B', standb
 export const SIN_CERTIFICAR = '·';
 
 const FIN_ABIERTO = '9999-12-31';
+const dma = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const finDe = (m) => m.hasta ?? FIN_ABIERTO;
 
 /**
@@ -45,7 +46,7 @@ export function validarMovimiento(m, otros = []) {
   if (m?.certifica_como && m.tipo !== 'overlap') errores.push('"Certifica como" solo aplica a días de Overlap.');
   if (errores.length) return errores;
   const choque = otros.find((o) => o.id !== m.id && o.persona_id === m.persona_id && sePisan(o, m));
-  if (choque) errores.push(`Se superpone con ${TIPO_NOMBRE[choque.tipo] ?? choque.tipo} del ${choque.desde} al ${choque.hasta ?? 'en curso'}.`);
+  if (choque) errores.push(`Se superpone con ${TIPO_NOMBRE[choque.tipo] ?? choque.tipo} del ${dma(choque.desde)} ${choque.hasta ? `al ${dma(choque.hasta)}` : 'en curso'}.`);
   return errores;
 }
 

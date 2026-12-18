@@ -1,0 +1,203 @@
+import { useEffect, useState } from 'react';
+import { supabase } from '../lib/supabase.js';
+import { aNumero, mensajeError } from '../lib/formato.js';
+import { rutaArchivo, subir, urlFirmada, borrarArchivo } from '../lib/archivos.js';
+import TablaEditable from '../componentes/TablaEditable.jsx';
+
+const CATEGORIAS = [['local', 'Local'], ['extranjero', 'Extranjero']];
+const CONCEPTOS = [['offshore', 'Offshore'], ['mob_demob', 'Mob / Demob'], ['overlap', 'Overlap'], ['standby', 'Standby']];
+const CONDICION = [['', 'Sin dato'], ['RI', 'Responsable Inscripto'], ['monotributo', 'Monotributo'], ['exterior', 'Exterior']];
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+function DatosProyecto({ ctx }) {
+  const p = ctx.proyecto;
+  const d = p.datos ?? {};
+  const inicial = () => ({
+    nombre: p.nombre ?? '', cliente: p.cliente ?? '', cliente_cuit: p.cliente_cuit ?? '', contrato_nro: p.contrato_nro ?? '', pedido_nro: p.pedido_nro ?? '',
+    moneda: p.moneda ?? 'USD', fecha_inicio: p.fecha_inicio ?? '', estado: p.estado ?? 'activo', representante_comitente: p.representante_comitente ?? '',
+    fee_pct: p.fee_pct != null ? String(Number(p.fee_pct) * 100) : '', precio_referencia: p.precio_referencia != null ? String(p.precio_referencia) : '',
+    contactos: (p.contactos ?? []).map((c) => [c.nombre, c.rol].filter(Boolean).join(' — ')).join('\n'),
+    emisor: d.emisor ?? '', emisor_cuit: d.emisor_cuit ?? '', mail_facturas: d.mail_facturas ?? '', firmante: d.firmante ?? '',
+    proyecto_cliente: d.proyecto_cliente ?? '', plazo_pago_dias: String(d.plazo_pago_dias ?? 30), dias_pago: d.dias_pago ?? [1, 4],
+    clausula_factura: d.clausula_factura ?? '',
+  });
+  const [f, setF] = useState(inicial);
+  const [guardando, setGuardando] = useState(false);
+  const [aviso, setAviso] = useState(null);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+
+  async function guardar(e) {
+    e.preventDefault();
+    setGuardando(true);
+    setAviso(null);
+    try {
+      const fee = aNumero(f.fee_pct);
+      const r = await supabase.from('op_proyectos').update({
+        nombre: f.nombre.trim(), cliente: f.cliente.trim(), cliente_cuit: f.cliente_cuit.trim(), contrato_nro: f.contrato_nro.trim(), pedido_nro: f.pedido_nro.trim(),
+        moneda: f.moneda, fecha_inicio: f.fecha_inicio || null, estado: f.estado, representante_comitente: f.representante_comitente.trim(),
+        fee_pct: fee != null ? Math.round(fee * 100) / 10000 : 0, precio_referencia: aNumero(f.precio_referencia),
+        contactos: f.contactos.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const [nombre, ...rol] = l.split(/\s+[—-]\s+/); return { nombre: nombre.trim(), rol: rol.join(' — ').trim() }; }),
+        datos: {
+          ...d, emisor: f.emisor.trim(), emisor_cuit: f.emisor_cuit.trim(), mail_facturas: f.mail_facturas.trim(), firmante: f.firmante.trim(),
+          proyecto_cliente: f.proyecto_cliente.trim(), plazo_pago_dias: aNumero(f.plazo_pago_dias) ?? 30, dias_pago: f.dias_pago, clausula_factura: f.clausula_factura.trim(),
+        },
+      }).eq('id', p.id);
+      if (r.error) throw r.error;
+      await ctx.recargar('proyecto');
+      setAviso({ ok: true, texto: 'Guardado.' });
+    } catch (err) {
+      setAviso({ ok: false, texto: mensajeError(err) });
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <form className="formulario" onSubmit={guardar}>
+      <h3>Datos del proyecto y del contrato</h3>
+      <fieldset disabled={guardando}>
+        <div className="rejilla">
+          <label>Nombre<input required value={f.nombre} onChange={set('nombre')} /></label>
+          <label>Estado<select value={f.estado} onChange={set('estado')}><option value="activo">Activo</option><option value="pausado">Pausado</option><option value="cerrado">Cerrado</option></select></label>
+          <label>Cliente<input value={f.cliente} onChange={set('cliente')} /></label>
+          <label>CUIT del cliente<input value={f.cliente_cuit} onChange={set('cliente_cuit')} /></label>
+          <label>Contrato N.º<input value={f.contrato_nro} onChange={set('contrato_nro')} /></label>
+          <label>Pedido N.º<input value={f.pedido_nro} onChange={set('pedido_nro')} /></label>
+          <label>Moneda del contrato<select value={f.moneda} onChange={set('moneda')}><option>USD</option><option>ARS</option></select></label>
+          <label>Inicio<input type="date" value={f.fecha_inicio} onChange={set('fecha_inicio')} /></label>
+          <label>Representante del comitente<input value={f.representante_comitente} onChange={set('representante_comitente')} /></label>
+          <label>Fee sobre reembolsables (%)<input inputMode="decimal" value={f.fee_pct} onChange={set('fee_pct')} /></label>
+          <label>Precio de referencia (USD)<input inputMode="decimal" value={f.precio_referencia} onChange={set('precio_referencia')} /></label>
+          <label>Proyecto (como figura en el certificado)<input value={f.proyecto_cliente} onChange={set('proyecto_cliente')} /></label>
+        </div>
+        <label className="ancho">Contactos (uno por renglón: Nombre — rol)<textarea rows={3} value={f.contactos} onChange={set('contactos')} /></label>
+        <h3>Facturación y cobro</h3>
+        <div className="rejilla">
+          <label>Emisor<input value={f.emisor} onChange={set('emisor')} /></label>
+          <label>CUIT emisor<input value={f.emisor_cuit} onChange={set('emisor_cuit')} /></label>
+          <label>Mail de recepción de facturas<input type="email" value={f.mail_facturas} onChange={set('mail_facturas')} /></label>
+          <label>Firmante (apoderado)<input value={f.firmante} onChange={set('firmante')} /></label>
+          <label>Plazo de pago (días corridos)<input inputMode="numeric" value={f.plazo_pago_dias} onChange={set('plazo_pago_dias')} /></label>
+        </div>
+        <div className="fila">
+          <span className="etiqueta">Días de pago del cliente</span>
+          {DIAS.map((n, i) => (
+            <label key={n} className="casilla"><input type="checkbox" checked={f.dias_pago.includes(i)}
+              onChange={() => setF({ ...f, dias_pago: f.dias_pago.includes(i) ? f.dias_pago.filter((x) => x !== i) : [...f.dias_pago, i].sort() })} />{n}</label>
+          ))}
+        </div>
+        <label className="ancho">Cláusula para las observaciones de la factura<textarea rows={2} value={f.clausula_factura} onChange={set('clausula_factura')} placeholder="Texto del Art. 6.7 del contrato" /></label>
+      </fieldset>
+      {aviso && <p className={`aviso ${aviso.ok ? 'ok' : 'error'}`}>{aviso.texto}</p>}
+      <div className="fila-botones"><button disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar datos'}</button></div>
+    </form>
+  );
+}
+
+function Firma({ ctx }) {
+  const ruta = ctx.proyecto.firma_ruta;
+  const [url, setUrl] = useState(null);
+  const [subiendo, setSubiendo] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    if (!ruta) { setUrl(null); return undefined; }
+    urlFirmada(ruta).then((u) => { if (vivo) setUrl(u); }).catch(() => { if (vivo) setUrl(null); });
+    return () => { vivo = false; };
+  }, [ruta]);
+
+  async function elegir(e) {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    setSubiendo(true);
+    try {
+      const nueva = rutaArchivo(ctx.proyecto.id, 'firma', Date.now().toString(36), f.name);
+      await subir(nueva, f);
+      const r = await supabase.from('op_proyectos').update({ firma_ruta: nueva }).eq('id', ctx.proyecto.id);
+      if (r.error) throw r.error;
+      if (ruta) await borrarArchivo(ruta).catch(() => {});
+      await ctx.recargar('proyecto');
+    } catch (err) {
+      alert(`No se pudo subir la firma: ${mensajeError(err)}`);
+    } finally {
+      setSubiendo(false);
+    }
+  }
+
+  return (
+    <section>
+      <h3>Firma del apoderado</h3>
+      <p className="aviso">Imagen (PNG con fondo transparente, idealmente) que va en "FIRMA {ctx.proyecto.datos?.emisor ?? 'TERRA MARE SERVICES SA'}" del certificado.</p>
+      <div className="fila">
+        {url ? <img className="firma" src={url} alt="Firma" /> : <span className="aviso rojo">Sin firma cargada.</span>}
+        <label className="subir"><span className="boton-chico">{subiendo ? 'Subiendo…' : url ? 'Cambiar imagen' : 'Subir imagen'}</span><input type="file" accept="image/*" hidden disabled={subiendo} onChange={elegir} /></label>
+      </div>
+    </section>
+  );
+}
+
+export default function Configuracion({ ctx }) {
+  const pid = ctx.proyecto.id;
+  const hoyIso = ctx.hoy;
+  return (
+    <>
+      <DatosProyecto key={ctx.proyecto.updated_at} ctx={ctx} />
+      <Firma ctx={ctx} />
+
+      <section>
+        <h3>Personal</h3>
+        <TablaEditable
+          tabla="op_personal" filas={ctx.personal} alGuardar={() => ctx.recargar('personal')} textoNueva="+ Persona" borrable
+          nueva={{ proyecto_id: pid, orden: ctx.personal.length + 1, activo: true }}
+          columnas={[
+            { k: 'nombre', nombre: 'Nombre', tipo: 'texto', requerido: true, ancho: 220 },
+            { k: 'categoria', nombre: 'Categoría', tipo: 'select', opciones: CATEGORIAS, requerido: true },
+            { k: 'identificacion', nombre: 'CUIT o ID', tipo: 'texto', ancho: 140 },
+            { k: 'condicion_fiscal', nombre: 'Condición fiscal', tipo: 'select', opciones: CONDICION },
+            { k: 'orden', nombre: 'Orden', tipo: 'numero', ancho: 50 },
+            { k: 'activo', nombre: 'Activo', tipo: 'bool' },
+          ]}
+        />
+        <p className="ayuda">Una persona con movimientos no se puede borrar: desactivala.</p>
+      </section>
+
+      <section>
+        <h3>Tarifas al cliente (USD/día sin IVA)</h3>
+        <TablaEditable
+          tabla="op_tarifas" filas={ctx.tarifas} alGuardar={() => ctx.recargar('tarifas')} textoNueva="+ Tarifa o nueva vigencia" borrable
+          nueva={{ proyecto_id: pid, orden: ctx.tarifas.length + 1, unidad: 'DIA', siempre_visible: true, vigente_desde: hoyIso }}
+          columnas={[
+            { k: 'etiqueta', nombre: 'Concepto en el certificado', tipo: 'texto', requerido: true, ancho: 240 },
+            { k: 'concepto', nombre: 'Tipo', tipo: 'select', opciones: CONCEPTOS, requerido: true },
+            { k: 'categoria', nombre: 'Categoría', tipo: 'select', opciones: CATEGORIAS, requerido: true },
+            { k: 'detalle', nombre: 'Nombre en el Anexo', tipo: 'texto', ancho: 220 },
+            { k: 'tarifa', nombre: 'Tarifa', tipo: 'numero', placeholder: 'según ocurrencia' },
+            { k: 'vigente_desde', nombre: 'Vigente desde', tipo: 'fecha', requerido: true },
+            { k: 'orden', nombre: 'Orden', tipo: 'numero', ancho: 50 },
+            { k: 'siempre_visible', nombre: 'Siempre en el certificado', tipo: 'bool' },
+          ]}
+        />
+        <p className="ayuda">Para cambiar una tarifa desde una fecha, agregá una fila con el mismo tipo y categoría y la nueva "vigente desde": los días anteriores siguen con la tarifa vieja. Tarifa vacía = según ocurrencia (se carga en cada movimiento de standby).</p>
+      </section>
+
+      <section>
+        <h3>Parámetros de pago (costo interno, no va al cliente)</h3>
+        <TablaEditable
+          tabla="op_parametros_pago" filas={ctx.parametros ?? []} alGuardar={() => ctx.recargar('parametros')} textoNueva="+ Nueva vigencia"
+          nueva={{ proyecto_id: pid, vigente_desde: hoyIso }}
+          columnas={[
+            { k: 'vigente_desde', nombre: 'Vigente desde', tipo: 'fecha', requerido: true },
+            { k: 'neto_dia', nombre: 'Neto CM USD/día', tipo: 'numero', requerido: true },
+            { k: 'grossup_extranjero', nombre: 'Gross-up extranjero', tipo: 'numero', placeholder: '0,417599' },
+            { k: 'aequora_offshore', nombre: 'Aequora Offshore', tipo: 'numero' },
+            { k: 'aequora_overlap', nombre: 'Aequora Overlap', tipo: 'numero' },
+            { k: 'aequora_mob_demob', nombre: 'Aequora Mob/Demob', tipo: 'numero' },
+            { k: 'aequora_standby', nombre: 'Aequora Standby', tipo: 'numero' },
+            { k: 'notas', nombre: 'Notas', tipo: 'texto', ancho: 220 },
+          ]}
+        />
+        <p className="ayuda">El gross-up va como fracción (0,417599 = 41,7599 %): el extranjero factura neto × (1 + gross-up) y TM retiene la diferencia.</p>
+      </section>
+    </>
+  );
+}

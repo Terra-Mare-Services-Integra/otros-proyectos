@@ -103,7 +103,7 @@ create table public.op_movimientos (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   updated_by text default public.op_email(),
-  foreign key (persona_id, proyecto_id) references public.op_personal (id, proyecto_id) on delete cascade,
+  foreign key (persona_id, proyecto_id) references public.op_personal (id, proyecto_id) on delete cascade, -- cambiado a restrict en 20261218150000
   check (hasta is null or hasta >= desde),
   check (certifica_como is null or tipo = 'overlap')
 );
