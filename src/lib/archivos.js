@@ -35,3 +35,26 @@ export async function abrir(ruta) {
     alert(`No se pudo abrir el archivo: ${mensajeError(e)}`);
   }
 }
+
+const TIPOS = { pdf: 'pdf', png: 'png', jpg: 'jpg', jpeg: 'jpg' };
+/** Tipo de archivo para el PDF del certificado ('pdf' | 'png' | 'jpg'), por extensión; null si no se puede adjuntar. */
+export const tipoArchivo = (ruta) => TIPOS[String(ruta ?? '').split('.').pop().toLowerCase()] ?? null;
+
+/** Bytes de un archivo del bucket. */
+export async function descargar(ruta) {
+  const { data, error } = await supabase.storage.from(BUCKET).download(ruta);
+  if (error) throw error;
+  return new Uint8Array(await data.arrayBuffer());
+}
+
+/** Baja un Blob a la computadora del usuario. */
+export function guardarEnDisco(blob, nombre) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombre;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}

@@ -19,7 +19,8 @@ function DatosProyecto({ ctx }) {
     contactos: (p.contactos ?? []).map((c) => [c.nombre, c.rol].filter(Boolean).join(' — ')).join('\n'),
     emisor: d.emisor ?? '', emisor_cuit: d.emisor_cuit ?? '', mail_facturas: d.mail_facturas ?? '', firmante: d.firmante ?? '',
     proyecto_cliente: d.proyecto_cliente ?? '', plazo_pago_dias: String(d.plazo_pago_dias ?? 30), dias_pago: d.dias_pago ?? [1, 4],
-    clausula_factura: d.clausula_factura ?? '',
+    clausula_factura: d.clausula_factura ?? '', firma_cliente: d.firma_cliente ?? '', referencia_fee: d.referencia_fee ?? '',
+    referencia_reembolsables: d.referencia_reembolsables ?? '',
   });
   const [f, setF] = useState(inicial);
   const [guardando, setGuardando] = useState(false);
@@ -40,6 +41,7 @@ function DatosProyecto({ ctx }) {
         datos: {
           ...d, emisor: f.emisor.trim(), emisor_cuit: f.emisor_cuit.trim(), mail_facturas: f.mail_facturas.trim(), firmante: f.firmante.trim(),
           proyecto_cliente: f.proyecto_cliente.trim(), plazo_pago_dias: aNumero(f.plazo_pago_dias) ?? 30, dias_pago: f.dias_pago, clausula_factura: f.clausula_factura.trim(),
+          firma_cliente: f.firma_cliente.trim(), referencia_fee: f.referencia_fee.trim(), referencia_reembolsables: f.referencia_reembolsables.trim(),
         },
       }).eq('id', p.id);
       if (r.error) throw r.error;
@@ -69,6 +71,9 @@ function DatosProyecto({ ctx }) {
           <label>Fee sobre reembolsables (%)<input inputMode="decimal" value={f.fee_pct} onChange={set('fee_pct')} /></label>
           <label>Precio de referencia (USD)<input inputMode="decimal" value={f.precio_referencia} onChange={set('precio_referencia')} /></label>
           <label>Proyecto (como figura en el certificado)<input value={f.proyecto_cliente} onChange={set('proyecto_cliente')} /></label>
+          <label>Firma del cliente en el certificado<input value={f.firma_cliente} onChange={set('firma_cliente')} placeholder="Si queda vacío, el nombre del cliente" /></label>
+          <label>Referencia contractual del fee<input value={f.referencia_fee} onChange={set('referencia_fee')} placeholder="Ej.: Art. 6.6" /></label>
+          <label>Referencia contractual de reembolsables<input value={f.referencia_reembolsables} onChange={set('referencia_reembolsables')} placeholder="Ej.: Contrato Art. 6.6 y Anexo XXVI" /></label>
         </div>
         <label className="ancho">Contactos (uno por renglón: Nombre — rol)<textarea rows={3} value={f.contactos} onChange={set('contactos')} /></label>
         <h3>Facturación y cobro</h3>
@@ -94,8 +99,7 @@ function DatosProyecto({ ctx }) {
   );
 }
 
-function Firma({ ctx }) {
-  const ruta = ctx.proyecto.firma_ruta;
+function Imagen({ ctx, titulo, ayuda, ruta, carpeta, guardarRuta, clase }) {
   const [url, setUrl] = useState(null);
   const [subiendo, setSubiendo] = useState(false);
   useEffect(() => {
@@ -109,16 +113,16 @@ function Firma({ ctx }) {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
+    if (!/\.(png|jpe?g)$/i.test(f.name)) { alert('Tiene que ser una imagen PNG o JPG.'); return; }
     setSubiendo(true);
     try {
-      const nueva = rutaArchivo(ctx.proyecto.id, 'firma', Date.now().toString(36), f.name);
+      const nueva = rutaArchivo(ctx.proyecto.id, carpeta, Date.now().toString(36), f.name);
       await subir(nueva, f);
-      const r = await supabase.from('op_proyectos').update({ firma_ruta: nueva }).eq('id', ctx.proyecto.id);
-      if (r.error) throw r.error;
+      await guardarRuta(nueva);
       if (ruta) await borrarArchivo(ruta).catch(() => {});
       await ctx.recargar('proyecto');
     } catch (err) {
-      alert(`No se pudo subir la firma: ${mensajeError(err)}`);
+      alert(`No se pudo subir la imagen: ${mensajeError(err)}`);
     } finally {
       setSubiendo(false);
     }
@@ -126,14 +130,34 @@ function Firma({ ctx }) {
 
   return (
     <section>
-      <h3>Firma del apoderado</h3>
-      <p className="aviso">Imagen (PNG con fondo transparente, idealmente) que va en "FIRMA {ctx.proyecto.datos?.emisor ?? 'TERRA MARE SERVICES SA'}" del certificado.</p>
+      <h3>{titulo}</h3>
+      <p className="aviso">{ayuda}</p>
       <div className="fila">
-        {url ? <img className="firma" src={url} alt="Firma" /> : <span className="aviso rojo">Sin firma cargada.</span>}
-        <label className="subir"><span className="boton-chico">{subiendo ? 'Subiendo…' : url ? 'Cambiar imagen' : 'Subir imagen'}</span><input type="file" accept="image/*" hidden disabled={subiendo} onChange={elegir} /></label>
+        {url ? <img className={clase} src={url} alt={titulo} /> : <span className="aviso rojo">Sin imagen cargada.</span>}
+        <label className="subir"><span className="boton-chico">{subiendo ? 'Subiendo…' : url ? 'Cambiar imagen' : 'Subir imagen'}</span><input type="file" accept="image/png,image/jpeg" hidden disabled={subiendo} onChange={elegir} /></label>
       </div>
     </section>
   );
+}
+
+function Firma({ ctx }) {
+  const p = ctx.proyecto;
+  const guardarRuta = async (ruta) => {
+    const r = await supabase.from('op_proyectos').update({ firma_ruta: ruta }).eq('id', p.id);
+    if (r.error) throw r.error;
+  };
+  return <Imagen ctx={ctx} titulo="Firma del apoderado" carpeta="firma" ruta={p.firma_ruta} guardarRuta={guardarRuta} clase="firma"
+    ayuda={`Imagen (PNG con fondo transparente, idealmente) que va sobre "FIRMA ${(p.datos?.emisor || 'Terra Mare Services SA').toUpperCase()}" en el certificado.`} />;
+}
+
+function LogoCliente({ ctx }) {
+  const p = ctx.proyecto;
+  const guardarRuta = async (ruta) => {
+    const r = await supabase.from('op_proyectos').update({ datos: { ...(p.datos ?? {}), logo_ruta: ruta } }).eq('id', p.id);
+    if (r.error) throw r.error;
+  };
+  return <Imagen ctx={ctx} titulo="Logo del cliente" carpeta="logo" ruta={p.datos?.logo_ruta} guardarRuta={guardarRuta} clase="firma"
+    ayuda="Va arriba a la derecha del Resumen del certificado, como en el formato del cliente. Es opcional." />;
 }
 
 export default function Configuracion({ ctx }) {
@@ -143,6 +167,7 @@ export default function Configuracion({ ctx }) {
     <>
       <DatosProyecto key={ctx.proyecto.updated_at} ctx={ctx} />
       <Firma ctx={ctx} />
+      <LogoCliente ctx={ctx} />
 
       <section>
         <h3>Personal</h3>
