@@ -3,6 +3,8 @@ import { supabase } from '../lib/supabase.js';
 import { aNumero, mensajeError } from '../lib/formato.js';
 import { rutaArchivo, subir, urlFirmada, borrarArchivo } from '../lib/archivos.js';
 import TablaEditable from '../componentes/TablaEditable.jsx';
+import { abrir } from '../lib/archivos.js';
+import { opcionesXubio } from '../lib/xubio.js';
 
 const CATEGORIAS = [['local', 'Local'], ['extranjero', 'Extranjero']];
 const CONCEPTOS = [['offshore', 'Offshore'], ['mob_demob', 'Mob / Demob'], ['overlap', 'Overlap'], ['standby', 'Standby']];
@@ -160,6 +162,107 @@ function LogoCliente({ ctx }) {
     ayuda="Va arriba a la derecha del Resumen del certificado, como en el formato del cliente. Es opcional." />;
 }
 
+function Pedido({ ctx }) {
+  const p = ctx.proyecto;
+  const ruta = p.datos?.pedido_ruta;
+  const [subiendo, setSubiendo] = useState(false);
+  async function elegir(e) {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    setSubiendo(true);
+    try {
+      const nueva = await subir(rutaArchivo(p.id, 'pedido', Date.now().toString(36), f.name), f);
+      const r = await supabase.from('op_proyectos').update({ datos: { ...(p.datos ?? {}), pedido_ruta: nueva } }).eq('id', p.id);
+      if (r.error) throw r.error;
+      if (ruta) await borrarArchivo(ruta).catch(() => {});
+      await ctx.recargar('proyecto');
+    } catch (err) {
+      alert(`No se pudo subir el pedido: ${mensajeError(err)}`);
+    } finally {
+      setSubiendo(false);
+    }
+  }
+  return (
+    <section>
+      <h3>Pedido del cliente</h3>
+      <p className="aviso">PDF del pedido{p.pedido_nro ? ` N.º ${p.pedido_nro}` : ''}: va adjunto en cada mail de envío de factura.</p>
+      <div className="fila">
+        {ruta ? <button type="button" className="enlace" onClick={() => abrir(ruta)}>Ver pedido</button> : <span className="aviso rojo">Sin PDF cargado.</span>}
+        <label className="subir"><span className="boton-chico">{subiendo ? 'Subiendo…' : ruta ? 'Cambiar PDF' : 'Subir PDF'}</span><input type="file" accept="application/pdf" hidden disabled={subiendo} onChange={elegir} /></label>
+      </div>
+    </section>
+  );
+}
+
+const CAMPOS_XUBIO = [['cliente', 'Cliente', 'clientes'], ['producto', 'Producto de venta', 'productos'], ['puntoVenta', 'Punto de venta', 'puntosDeVenta'], ['centroDeCosto', 'Centro de costo (opcional)', 'centrosDeCosto'], ['moneda', 'Moneda (dólar)', 'monedas']];
+
+function Xubio({ ctx }) {
+  const p = ctx.proyecto;
+  const actual = p.datos?.xubio ?? {};
+  const [opciones, setOpciones] = useState(null);
+  const [elegidos, setElegidos] = useState(actual);
+  const [estado, setEstado] = useState(null); // { ocupado } | { error } | { ok }
+
+  async function traer() {
+    setEstado({ ocupado: 'Consultando Xubio…' });
+    try {
+      setOpciones(await opcionesXubio());
+      setEstado(null);
+    } catch (e) {
+      setEstado({ error: mensajeError(e) });
+    }
+  }
+  async function guardar() {
+    setEstado({ ocupado: 'Guardando…' });
+    try {
+      const r = await supabase.from('op_proyectos').update({ datos: { ...(p.datos ?? {}), xubio: elegidos } }).eq('id', p.id);
+      if (r.error) throw r.error;
+      await ctx.recargar('proyecto');
+      setEstado({ ok: 'Guardado.' });
+    } catch (e) {
+      setEstado({ error: mensajeError(e) });
+    }
+  }
+  const elegir = (campo, listaNombre) => (e) => {
+    const x = opciones[listaNombre].find((o) => String(o.id) === e.target.value);
+    setElegidos({ ...elegidos, [campo]: x ? { id: x.id, nombre: x.nombre } : null });
+  };
+
+  return (
+    <section>
+      <h3>Xubio</h3>
+      <p className="aviso">Para crear desde Seguimiento el presupuesto de cada certificado (después se convierte en factura en Xubio) y buscar la factura emitida.</p>
+      <ul className="alertas">
+        {CAMPOS_XUBIO.map(([k, n]) => <li key={k}>{n}: {actual[k]?.nombre ? <strong>{actual[k].nombre}</strong> : <span className="rojo">sin elegir</span>}</li>)}
+      </ul>
+      {!opciones ? (
+        <div className="fila-botones"><button type="button" className="secundario" disabled={!!estado?.ocupado} onClick={traer}>Elegir desde Xubio</button></div>
+      ) : (
+        <>
+          <div className="rejilla">
+            {CAMPOS_XUBIO.map(([k, n, l]) => (
+              <label key={k}>{n}
+                <select value={elegidos[k]?.id ?? ''} onChange={elegir(k, l)}>
+                  <option value="">—</option>
+                  {opciones[l].map((o) => <option key={o.id} value={o.id}>{o.nombre}{o.cuit ? ` · ${o.cuit}` : ''}{o.codigo ? ` [${o.codigo}]` : ''}{o.iva != null ? ` · IVA ${o.iva} %` : ''}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <div className="fila-botones">
+            <button type="button" disabled={!!estado?.ocupado} onClick={guardar}>Guardar Xubio</button>
+            <button type="button" className="terciario" onClick={() => { setOpciones(null); setElegidos(actual); }}>Cancelar</button>
+          </div>
+        </>
+      )}
+      {estado?.ocupado && <p className="aviso">{estado.ocupado}</p>}
+      {estado?.error && <p className="aviso error">{estado.error}</p>}
+      {estado?.ok && <p className="aviso ok">{estado.ok}</p>}
+    </section>
+  );
+}
+
 export default function Configuracion({ ctx }) {
   const pid = ctx.proyecto.id;
   const hoyIso = ctx.hoy;
@@ -168,6 +271,8 @@ export default function Configuracion({ ctx }) {
       <DatosProyecto key={ctx.proyecto.updated_at} ctx={ctx} />
       <Firma ctx={ctx} />
       <LogoCliente ctx={ctx} />
+      <Pedido ctx={ctx} />
+      <Xubio ctx={ctx} />
 
       <section>
         <h3>Personal</h3>

@@ -8,6 +8,7 @@ import { anterioresA, periodoEnCurso, proximoNumero } from '../lib/proyecto.js';
 import { cabeceraDelCertificado, itemsDelCertificado } from '../lib/documento.js';
 import { abrir, borrarArchivo } from '../lib/archivos.js';
 import { documento, generarExcel, generarPdf } from '../lib/generar.js';
+import Seguimiento from './Seguimiento.jsx';
 
 /** Calcular el próximo certificado (o rehacer el borrador) y guardarlo como borrador. */
 function Certificar({ ctx, borrador, alAvisar }) {
@@ -105,6 +106,8 @@ export default function Certificados({ ctx }) {
   const ultimo = certs[0]?.id;
   const [ocupado, setOcupado] = useState(null);
   const [aviso, setAviso] = useState(null);
+  const [seguir, setSeguir] = useState(null);
+  const seguido = certs.find((c) => c.id === seguir && c.estado !== 'borrador');
 
   async function accion(clave, fn) {
     setOcupado(clave);
@@ -169,6 +172,7 @@ export default function Certificados({ ctx }) {
           {aviso.avisos?.length > 0 && <ul className="alertas">{aviso.avisos.map((a) => <li key={a}>{a}</li>)}</ul>}
         </div>
       )}
+      {seguido && <Seguimiento key={seguido.id} ctx={ctx} certificado={seguido} alCerrar={() => setSeguir(null)} />}
       <h3>Certificados</h3>
       {!certs.length ? <div className="vacio">Todavía no hay certificados.</div> : (
         <div className="tabla-scroll">
@@ -181,7 +185,7 @@ export default function Certificados({ ctx }) {
             </thead>
             <tbody>
               {certs.map((c) => (
-                <tr key={c.id}>
+                <tr key={c.id} className={c.id === seguir ? 'elegido' : undefined}>
                   <td className="fuerte">{c.numero}</td>
                   <td>{fecha(c.desde)} al {fecha(c.hasta)}{c.fecha_presentacion && <div className="ayuda">Presentado {fecha(c.fecha_presentacion)}</div>}</td>
                   <td><span className={`chip estado-${c.estado}`}>{ESTADO_NOMBRE[c.estado]}</span></td>
@@ -194,6 +198,7 @@ export default function Certificados({ ctx }) {
                   <td>{c.cobro_fecha ? <span className="chip ok">Cobrado {fecha(c.cobro_fecha)}</span> : c.cobro_estimado ? <>Estimado {fecha(c.cobro_estimado)}</> : '—'}</td>
                   <td>
                     <div className="acciones">
+                      {c.estado !== 'borrador' && <button className="chico" onClick={() => setSeguir(c.id === seguir ? null : c.id)}>Seguimiento</button>}
                       <button className="chico secundario" disabled={!!ocupado} onClick={() => bajar(c, 'excel')}>{ocupado === `${c.id}-excel` ? 'Generando…' : 'Excel'}</button>
                       <button className="chico secundario" disabled={!!ocupado} onClick={() => bajar(c, 'pdf')}>{ocupado === `${c.id}-pdf` ? 'Generando…' : 'PDF'}</button>
                       {c.pdf_ruta && c.estado !== 'borrador' && <button className="enlace" onClick={() => abrir(c.pdf_ruta)}>PDF presentado</button>}

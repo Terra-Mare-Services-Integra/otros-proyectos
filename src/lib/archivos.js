@@ -58,3 +58,6 @@ export function guardarEnDisco(blob, nombre) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
+
+/** Prefijo único para nombres de archivo subidos. */
+export const sello = () => Date.now().toString(36);

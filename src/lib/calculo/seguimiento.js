@@ -56,3 +56,78 @@ export function observacionesFactura({ contrato, pedido, hes, desde, hasta, clau
     clausula,
   ].filter(Boolean).join(' · ');
 }
+
+const IVA_FACTURA = 0.21;
+const montoAr = (n) => Number(n).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Estado que corresponde a lo cargado (un borrador sigue siendo borrador). */
+export function estadoSegun(c) {
+  if (!c || c.estado === 'borrador') return 'borrador';
+  if (c.cobro_fecha) return 'cobrado';
+  if (String(c.factura_nro ?? '').trim()) return 'facturado';
+  if (String(c.hes_nro ?? '').trim()) return 'hes_recibida';
+  return 'presentado';
+}
+
+/**
+ * Datos para hacer la factura: se factura por el total de la HES (si no hay HES, por el certificado), en USD,
+ * con un ítem por el neto e IVA 21 %. `tc` = { valor, fecha } del día hábil anterior a la emisión.
+ */
+export function datosFactura({ proyecto, certificado, tc, ivaPct = IVA_FACTURA }) {
+  const c = certificado;
+  const d = proyecto?.datos ?? {};
+  const hes = controlHes(c.total, c.hes_total);
+  const neto = hes.aFacturar;
+  const iva = round2(neto * ivaPct);
+  const total = round2(neto + iva);
+  const valorTc = tc?.valor != null ? Number(tc.valor) : null;
+  const ars = valorTc ? { neto: round2(neto * valorTc), iva: round2(iva * valorTc), total: round2(total * valorTc) } : null;
+  return {
+    tipo: 'Factura A', cliente: proyecto?.cliente ?? '', clienteCuit: proyecto?.cliente_cuit ?? '', moneda: 'USD', cancelaMismaMoneda: 'No',
+    tc: valorTc, tcFecha: tc?.fecha ?? null, desde: c.desde, hasta: c.hasta,
+    item: `Servicio ${proyecto?.nombre ?? ''} – Certificado N.º ${c.numero} – período ${fechaAr(c.desde)} al ${fechaAr(c.hasta)}`.replace(/\s+/g, ' '),
+    neto, ivaPct, iva, total, ars, hes,
+    observaciones: observacionesFactura({ contrato: proyecto?.contrato_nro, pedido: proyecto?.pedido_nro, hes: c.hes_nro, desde: c.desde, hasta: c.hasta, clausula: d.clausula_factura }),
+  };
+}
+
+/** Mail de envío de la factura (uno por factura). */
+export function mailFactura({ proyecto, certificado }) {
+  const c = certificado;
+  const d = proyecto?.datos ?? {};
+  const f = partirFactura(c.factura_nro);
+  const factura = f ? `${f.letra} ${f.pv}-${f.numero}` : (c.factura_nro || '');
+  const total = c.hes_total ?? c.total;
+  const cuerpo = [
+    'Estimados:',
+    '',
+    `Adjuntamos la factura ${factura}${c.factura_fecha ? ` del ${fechaAr(c.factura_fecha)}` : ''} correspondiente al certificado N.º ${c.numero} del servicio ${proyecto?.nombre ?? ''}, período ${fechaAr(c.desde)} al ${fechaAr(c.hasta)}.`,
+    '',
+    [proyecto?.contrato_nro && `Contrato: ${proyecto.contrato_nro}`, proyecto?.pedido_nro && `Pedido: ${proyecto.pedido_nro}`, c.hes_nro && `HES: ${c.hes_nro}`, total != null && `Importe neto: USD ${montoAr(total)} + IVA`].filter(Boolean).join('\n'),
+    '',
+    'Se adjuntan la factura, el pedido y la HES.',
+    '',
+    'Saludos cordiales,',
+    ...[d.firmante, d.emisor].filter(Boolean),
+  ].join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return {
+    para: d.mail_facturas ?? '',
+    asunto: asuntoMail({ emisor: (d.emisor || '').toUpperCase(), cuit: d.emisor_cuit, factura: c.factura_nro, pedido: proyecto?.pedido_nro }),
+    cuerpo,
+  };
+}
+
+/** Alertas del seguimiento de un certificado a la fecha `hoy`. */
+export function alertasSeguimiento(c, hoy) {
+  const a = [];
+  if (!c || c.estado === 'borrador') return a;
+  const hes = controlHes(c.total, c.hes_total);
+  if (hes.avisar) a.push(`La HES difiere del certificado en USD ${montoAr(hes.diferencia)}: se factura por el total de la HES.`);
+  if (c.factura_nro && c.factura_fecha && !c.mail_enviado && !c.factura_recepcion && hoy > sumarDias(c.factura_fecha, 2)) {
+    a.push(`La factura es del ${fechaAr(c.factura_fecha)} y no figura enviada: el cliente pide enviarla dentro de las 48 h.`);
+  }
+  if (c.factura_nro && !c.factura_recepcion) a.push('Falta la fecha de recepción de la factura para calcular el vencimiento.');
+  if (!c.cobro_fecha && c.cobro_estimado && hoy > c.cobro_estimado) a.push(`Cobro atrasado: se esperaba el ${fechaAr(c.cobro_estimado)}.`);
+  if (c.cobro_fecha && !c.iva_cobro) a.push('Falta indicar si el IVA se cobró en efectivo o en CERTIVA.');
+  return a;
+}
