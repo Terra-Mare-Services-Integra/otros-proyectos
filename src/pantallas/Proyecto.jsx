@@ -18,7 +18,7 @@ const PESTANAS = [
   ['calendario', 'Calendario'],
   ['gastos', 'Gastos'],
   ['facturacion', 'Facturación del personal'],
-  ['cashflow', 'Cashflow'],
+  ['cashflow', 'Distribución de ingresos'],
   ['tc', 'Tipo de cambio'],
   ['certificados', 'Certificaciones VMOS'],
   ['aequora', 'Certificaciones Aequoramarine'],

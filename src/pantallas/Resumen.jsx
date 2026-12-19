@@ -110,7 +110,7 @@ export default function Resumen({ ctx }) {
   if (!res) return <EstadoCobro filas={filas} />;
 
   const sinDefinir = pct == null || pct === '';
-  const aDividir = `A definir en Cashflow (USD ${monto(res.tm.total.grossup)} a dividir)`;
+  const aDividir = `A definir en Distribución de ingresos (USD ${monto(res.tm.total.grossup)} a dividir)`;
   const TM = [
     ['ingresoTM', '1. Ingreso TM', 'Margen sobre la tarifa de Aequora por los días'],
     ['fee', '2. Ingreso reembolsables', 'Fee del 15 % sobre los reembolsables'],
@@ -145,7 +145,7 @@ export default function Resumen({ ctx }) {
       {vista === 'tm' && <Slide titulo="Resultado Terra Mare" lineas={TM} res={res.tm} negativos={['gastos']} />}
       {vista === 'aequora' && <Slide titulo="Resultado Aequoramarine" lineas={AQ} res={res.aequora} negativos={['cm', 'gastos']} />}
       {vista === 'total' && <Slide titulo="Resultado del proyecto" lineas={TOTAL} res={res.total} negativos={['cm', 'reemb', 'gastos']} />}
-      <p className="ayuda">USD sin IVA. "En curso" = lo cargado después del último certificado, hasta hoy. El detalle por persona y concepto está en Cashflow.</p>
+      <p className="ayuda">USD sin IVA. "En curso" = lo cargado después del último certificado, hasta hoy. El detalle por persona y concepto está en Distribución de ingresos.</p>
     </>
   );
 }
