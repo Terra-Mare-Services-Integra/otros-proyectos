@@ -216,7 +216,7 @@ img.firma{ max-height:90px; max-width:280px; border:1px solid var(--border-subtl
 .t-mob{ background:#2F6FB5; color:#fff; }
 .t-offshore{ background:#1E7A5B; color:#fff; }
 .t-overlap{ background:#5FB3C9; color:#0E3540; }
-.t-demob{ background:#F2C94C; color:#4A3B00; }
+.t-demob{ background:#2F6FB5; color:#fff; }
 .t-standby{ background:#B9A6D9; color:#2D1D52; }
 .t-sin_certificar{ background:var(--tm-surface); color:var(--tm-critical); box-shadow:inset 0 0 0 1px var(--tm-blue-light); }
 div.acciones{ display:flex; gap:6px; flex-wrap:nowrap; align-items:center; }

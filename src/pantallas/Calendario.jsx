@@ -5,10 +5,9 @@ import { diaSemana, sumarDias, ultimoDiaDelMes } from '../lib/calculo/fechas.js'
 import FormMovimiento from '../componentes/FormMovimiento.jsx';
 
 const LEYENDA = [
-  ['mob', 'V', 'Mob / viajando'],
+  ['mob', 'V', 'Mob / Demob · viajando'],
   ['offshore', 'E', 'Offshore / embarcado'],
   ['overlap', 'R', 'Overlap / relevo'],
-  ['demob', 'B', 'Demob / baja del barco'],
   ['standby', 'S', 'Standby / delay'],
   ['sin_certificar', '·', 'Sin certificar dentro de su período'],
 ];

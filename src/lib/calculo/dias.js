@@ -4,15 +4,15 @@ import { diasEntre, esFecha, mayor, menor, rangoFechas } from './fechas.js';
 export const TIPOS = ['mob', 'offshore', 'overlap', 'demob', 'standby'];
 
 export const TIPO_NOMBRE = {
-  mob: 'Mob (viaje para embarcar)',
+  mob: 'Mob (viaje de ida)',
   offshore: 'Offshore (embarcado)',
   overlap: 'Overlap (relevo)',
-  demob: 'Demob (baja del barco)',
+  demob: 'Demob (viaje de vuelta)',
   standby: 'Standby / Delay',
 };
 
-/** Letra del calendario por tipo de día. '·' = sin certificar dentro del período de la persona. */
-export const LETRA = { mob: 'V', offshore: 'E', overlap: 'R', demob: 'B', standby: 'S' };
+/** Letra del calendario por tipo de día (Mob y Demob se ven igual: viajando). '·' = sin certificar dentro del período de la persona. */
+export const LETRA = { mob: 'V', offshore: 'E', overlap: 'R', demob: 'V', standby: 'S' };
 export const SIN_CERTIFICAR = '·';
 
 const FIN_ABIERTO = '9999-12-31';

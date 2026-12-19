@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
 import { monto, nombreMes } from '../lib/formato.js';
 import { facturacionPersonal } from '../lib/calculo/costos.js';
-import { LETRA, TIPOS, TIPO_NOMBRE } from '../lib/calculo/dias.js';
+// Columnas de días: Mob y Demob van juntas (viajando).
+const COLUMNAS = [['V', 'Mob / Demob (viajando)', ['mob', 'demob']], ['E', 'Offshore', ['offshore']], ['R', 'Overlap', ['overlap']], ['S', 'Standby', ['standby']]];
+const diasDe = (porTipo, tipos) => tipos.reduce((a, t) => a + (porTipo[t] ?? 0), 0);
 import { CATEGORIAS } from '../lib/calculo/certificacion.js';
 import { sumar } from '../lib/calculo/fechas.js';
 
@@ -41,7 +43,7 @@ export default function FacturacionPersonal({ ctx }) {
                 <thead>
                   <tr>
                     <th>Mes</th>
-                    {TIPOS.map((t) => <th key={t} className="num" title={TIPO_NOMBRE[t]}>{LETRA[t]}</th>)}
+                    {COLUMNAS.map(([l, n]) => <th key={l} className="num" title={n}>{l}</th>)}
                     <th className="num">Días</th>
                     <th className="num">A facturar a TM</th>
                     {!local && <><th className="num">Retención exterior</th><th className="num">Neto que cobra</th></>}
@@ -53,7 +55,7 @@ export default function FacturacionPersonal({ ctx }) {
                   {p.meses.map((m) => (
                     <tr key={m.mes}>
                       <td>{nombreMes(`${m.mes}-01`).replace(/^./, (l) => l.toUpperCase())}</td>
-                      {TIPOS.map((t) => <td key={t} className="num">{m.porTipo[t] || ''}</td>)}
+                      {COLUMNAS.map(([l, , t]) => <td key={l} className="num">{diasDe(m.porTipo, t) || ''}</td>)}
                       <td className="num">{m.dias}</td>
                       <td className="num fuerte">{monto(m.aFacturar)}</td>
                       {!local && <><td className="num">{monto(m.retencion)}</td><td className="num">{monto(m.neto)}</td></>}
@@ -63,7 +65,7 @@ export default function FacturacionPersonal({ ctx }) {
                   ))}
                   <tr className="total">
                     <td>Total</td>
-                    {TIPOS.map((t) => <td key={t} className="num">{p.meses.reduce((a, m) => a + (m.porTipo[t] ?? 0), 0) || ''}</td>)}
+                    {COLUMNAS.map(([l, , t]) => <td key={l} className="num">{p.meses.reduce((a, m) => a + diasDe(m.porTipo, t), 0) || ''}</td>)}
                     <td className="num">{p.meses.reduce((a, m) => a + m.dias, 0)}</td>
                     <td className="num">{monto(sumar(p.meses, (m) => m.aFacturar))}</td>
                     {!local && <><td className="num">{monto(sumar(p.meses, (m) => m.retencion))}</td><td className="num">{monto(sumar(p.meses, (m) => m.neto))}</td></>}
@@ -78,7 +80,7 @@ export default function FacturacionPersonal({ ctx }) {
       })}
       {errores.length > 0 && <ul className="alertas">{errores.map((e) => <li key={e} className="rojo">{e}</li>)}</ul>}
       <p className="ayuda">
-        USD por mes calendario. Cada día de viaje o a bordo (V Mob, E Offshore, R Overlap, B Demob, S Standby) se paga al neto diario de los parámetros de pago, sin importar cómo se le certifique al cliente.
+        USD por mes calendario. Cada día de viaje o a bordo (V Mob/Demob, E Offshore, R Overlap, S Standby) se paga al neto diario de los parámetros de pago, sin importar cómo se le certifique al cliente.
         El extranjero factura con el gross-up y TM retiene la diferencia; el local Responsable Inscripto suma IVA; el monotributista factura el neto.
       </p>
     </section>
