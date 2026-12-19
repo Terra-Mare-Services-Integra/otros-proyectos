@@ -1,5 +1,5 @@
 // Costo interno (nunca va al cliente): pago a los Company Man, Aequora y margen bruto.
-import { round2, sumar } from './fechas.js';
+import { diasEntre, round2, sumar, sumarDias, ultimoDiaDelMes } from './fechas.js';
 
 /** Parámetros vigentes a una fecha (última fila con vigente_desde ≤ fecha). */
 export const parametrosVigentes = (parametros, fecha) =>
@@ -71,3 +71,51 @@ export function economia(cert, parametros, personal, ivaPct = IVA) {
     margen: margenBruto({ tarifados: cert.totales.tarifados, fee: cert.totales.fee, pagoCM, aequora: benef.aequora.aFacturar }),
   };
 }
+
+/**
+ * Lo que cada Company Man le factura a TM, por mes calendario, desde los movimientos (no depende de certificar).
+ * Cada día de viaje o a bordo se paga al neto diario; el extranjero factura con gross-up y TM retiene la diferencia.
+ * Redondeo por tramo de movimiento dentro del mes, como la planilla. Los movimientos en curso cuentan hasta `tope`;
+ * `proyectado` los estira hasta fin de ese mes (si la persona sigue a bordo).
+ */
+export function facturacionPersonal({ movimientos, personal, parametros, tope, ivaPct = IVA }) {
+  const personas = new Map((personal ?? []).map((p) => [p.id, p]));
+  const filas = new Map();
+  const errores = new Set();
+  for (const m of movimientos ?? []) {
+    const p = personas.get(m.persona_id);
+    if (!p) continue;
+    const fin = m.hasta ?? tope;
+    if (fin < m.desde) continue;
+    // Se parte el movimiento por mes; si está en curso, se proyecta hasta fin del mes de `tope`.
+    const finProyectado = m.hasta ?? ultimoDiaDelMes(tope);
+    for (let ini = m.desde; ini <= finProyectado; ini = sumarDias(ultimoDiaDelMes(ini), 1)) {
+      const mes = ini.slice(0, 7);
+      const hastaMes = ultimoDiaDelMes(ini) < finProyectado ? ultimoDiaDelMes(ini) : finProyectado;
+      const real = hastaMes <= fin ? hastaMes : fin;
+      const diasReal = real >= ini ? diasEntre(ini, real) : 0;
+      const diasProy = diasEntre(ini, hastaMes);
+      const par = parametrosVigentes(parametros, ini);
+      if (!par) { errores.add(`No hay parámetros de pago vigentes al ${ini}.`); continue; }
+      const factor = p.categoria === 'extranjero' ? 1 + Number(par.grossup_extranjero) : 1;
+      const clave = `${p.id}|${mes}`;
+      if (!filas.has(clave)) {
+        filas.set(clave, { persona_id: p.id, nombre: p.nombre, categoria: p.categoria, condicion_fiscal: p.condicion_fiscal ?? null, mes, porTipo: {}, dias: 0, neto: 0, aFacturar: 0, diasProyectados: 0, aFacturarProyectado: 0, enCurso: false });
+      }
+      const f = filas.get(clave);
+      f.porTipo[m.tipo] = (f.porTipo[m.tipo] ?? 0) + diasReal;
+      f.dias += diasReal;
+      f.neto = round2(f.neto + diasReal * Number(par.neto_dia));
+      f.aFacturar = round2(f.aFacturar + round2(diasReal * Number(par.neto_dia) * factor));
+      f.diasProyectados += diasProy;
+      f.aFacturarProyectado = round2(f.aFacturarProyectado + round2(diasProy * Number(par.neto_dia) * factor));
+      if (!m.hasta) f.enCurso = true;
+    }
+  }
+  const lista = [...filas.values()].map((f) => {
+    const ri = f.categoria === 'local' && f.condicion_fiscal === 'RI';
+    return { ...f, retencion: round2(f.aFacturar - f.neto), iva: ri ? round2(f.aFacturar * ivaPct) : 0, total: ri ? round2(f.aFacturar * (1 + ivaPct)) : f.aFacturar };
+  });
+  return { filas: lista, errores: [...errores] };
+}
+

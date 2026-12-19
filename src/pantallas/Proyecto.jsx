@@ -11,12 +11,14 @@ import Certificados from './Certificados.jsx';
 import Configuracion from './Configuracion.jsx';
 import Costos from './Costos.jsx';
 import Cashflow from './Cashflow.jsx';
+import FacturacionPersonal from './FacturacionPersonal.jsx';
 
 const PESTANAS = [
   ['resumen', 'Resumen'],
   ['calendario', 'Calendario'],
   ['movimientos', 'Movimientos'],
   ['reembolsables', 'Reembolsables'],
+  ['facturacion', 'Facturación del personal'],
   ['costos', 'Costos internos'],
   ['cashflow', 'Repartija y cashflow'],
   ['tc', 'Tipo de cambio'],
@@ -81,7 +83,7 @@ export default function Proyecto({ id, pestana, editor }) {
   if (proyecto === null) return <><a className="volver" href="#/">← Proyectos</a><p className="aviso">No existe el proyecto o no tenés acceso.</p></>;
   if (!ctx) return <p className="aviso">Cargando…</p>;
 
-  const visibles = PESTANAS.filter(([k]) => !['config', 'costos', 'cashflow'].includes(k) || editor);
+  const visibles = PESTANAS.filter(([k]) => !['config', 'costos', 'cashflow', 'facturacion'].includes(k) || editor);
   const actual = visibles.some(([k]) => k === pestana) ? pestana : 'resumen';
   return (
     <>
@@ -111,6 +113,7 @@ export default function Proyecto({ id, pestana, editor }) {
       {actual === 'reembolsables' && <Reembolsables ctx={ctx} />}
       {actual === 'tc' && <TipoCambio ctx={ctx} />}
       {actual === 'certificados' && <Certificados ctx={ctx} />}
+      {actual === 'facturacion' && <FacturacionPersonal ctx={ctx} />}
       {actual === 'costos' && <Costos ctx={ctx} />}
       {actual === 'cashflow' && <Cashflow ctx={ctx} />}
       {actual === 'config' && <Configuracion ctx={ctx} />}
