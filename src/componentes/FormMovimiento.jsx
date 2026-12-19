@@ -86,8 +86,7 @@ export default function FormMovimiento({ ctx, inicial, alCerrar }) {
             <select value={m.tipo} onChange={set('tipo')}>{TIPOS.map((t) => <option key={t} value={t}>{TIPO_NOMBRE[t]}</option>)}</select>
           </label>
           <label>Desde<input type="date" required value={m.desde} onChange={set('desde')} /></label>
-          <label>Hasta<input type="date" value={m.hasta} min={m.desde || undefined} onChange={set('hasta')} />
-            <span className="ayuda">Vacío = en curso</span></label>
+          <label>Hasta <span className="ayuda">(vacío = en curso)</span><input type="date" value={m.hasta} min={m.desde || undefined} onChange={set('hasta')} /></label>
           {m.tipo === 'overlap' && (
             <label>Se certifica como
               <select value={m.certifica_como} onChange={set('certifica_como')}>
