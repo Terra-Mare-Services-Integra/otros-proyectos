@@ -6,15 +6,15 @@ import { cashflow } from '../lib/calculo/repartija.js';
 import { CONCEPTO_NOMBRE, cuadrosResultados } from '../lib/calculo/resultados.js';
 
 const COLS = [
-  ['dias', 'Días', 'cant'], ['facturado', 'Facturado VMOS'], ['grossup', 'de eso, grossing up'], ['aequora', 'Tarifa Aequora'],
-  ['cm', 'Company Man'], ['transferencia', 'Transferencia Aequora'], ['margenTM', 'Margen TM'], ['retencion', 'Retención exterior'], ['aDistribuir', 'Grossing up a distribuir'],
+  ['dias', 'Días', 'cant'], ['facturado', 'Facturado VMOS'], ['aequora', 'Tarifa Aequora'],
+  ['cm', 'Company Man'], ['transferencia', 'Transferencia Aequora'], ['margenTM', 'Margen TM'], ['grossup', 'Grossing up (a dividir)'],
 ];
 const suma = (filas, k) => Math.round(filas.reduce((a, f) => a + Number(f[k] ?? 0), 0) * 100) / 100;
 
 /** Todo lo certificado (y lo en curso) abierto por persona y concepto. */
 function PorPersona({ lineas }) {
   const personas = [...new Set(lineas.map((l) => l.persona_id))];
-  const celda = (k, v, tipo) => <td key={k} className={`num ${['margenTM', 'aDistribuir'].includes(k) ? 'fuerte' : ''}`}>{tipo === 'cant' ? v : monto(v)}</td>;
+  const celda = (k, v, tipo) => <td key={k} className={`num ${['margenTM', 'grossup'].includes(k) ? 'fuerte' : ''}`}>{tipo === 'cant' ? v : monto(v)}</td>;
   return (
     <section>
       <h3>Por persona y concepto (USD, todo el proyecto)</h3>
@@ -39,7 +39,7 @@ function PorPersona({ lineas }) {
           </tbody>
         </table>
       </div>
-      <p className="ayuda">Facturado VMOS = días × tarifa al cliente. El grossing up es lo que VMOS paga de más por ser extranjero (sobre la tarifa local). Tarifa Aequora = Company Man + transferencia a Aequora. Margen TM = facturado sin grossing up − tarifa Aequora. Grossing up a distribuir = grossing up − retención del exterior.</p>
+      <p className="ayuda">Facturado VMOS = días × tarifa al cliente = tarifa Aequora + margen TM + grossing up. Tarifa Aequora = Company Man + transferencia a Aequora. Grossing up = lo que VMOS paga de más por los extranjeros sobre la tarifa local: queda entero para dividir.</p>
     </section>
   );
 }
@@ -79,10 +79,8 @@ function Resultados({ aequora: a, tm }) {
           tm.otros ? ['− Costos internos de TM (netos de recuperos)', tm.otros] : null,
           ['Resultado TM', tm.resultado, 'total'],
         ]} />
-        <Cuadro titulo="Grossing up (a definir)" filas={[
-          ['Grossing up cobrado a VMOS', tm.grossup],
-          ['− Retención del exterior (si se paga)', -tm.retencion],
-          ['A distribuir', tm.aDistribuir, 'total'],
+        <Cuadro titulo="Grossing up" filas={[
+          ['Cobrado a VMOS por los extranjeros, a dividir', tm.grossup, 'total'],
         ]} />
       </div>
     </section>
