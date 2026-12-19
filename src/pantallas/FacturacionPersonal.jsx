@@ -42,11 +42,11 @@ function unir(meses) {
 }
 
 /** Descarga la liquidación como proforma en PDF. */
-async function bajarProforma({ m, p, emisor, proyecto, tarifa, hoy, ivaPct }) {
+async function bajarProforma({ m, p, emisor, emisorCuit, proyecto, tarifa, hoy, ivaPct }) {
   const { pdfLiquidacion } = await import('../lib/salidas/liquidacion.js');
   const ri = p.condicion_fiscal === 'RI';
   const bytes = await pdfLiquidacion({
-    emisor, proyecto, fechaEmision: hoy, nombre: p.nombre, identificacion: p.identificacion,
+    emisor, emisorCuit, proyecto, fechaEmision: hoy, nombre: p.nombre, identificacion: p.identificacion,
     categoria: CATEGORIAS[p.categoria], condicion: p.condicion_fiscal ? CONDICION[p.condicion_fiscal] : '',
     desde: m.desde, hasta: m.hasta, dias: m.dias, concepto: detalle(m),
     conceptos: CONCEPTOS.map(([t, n]) => ({ nombre: n, cantidad: m.porTipo[t] ?? 0, tarifa: tarifa(m, t), importe: m.importePorTipo[t] ?? 0 })),
@@ -61,7 +61,7 @@ async function bajarProforma({ m, p, emisor, proyecto, tarifa, hoy, ivaPct }) {
  * Recibo al estilo recibo de sueldo: datos arriba, conceptos en filas fijas con haberes y deducciones,
  * y el neto a cobrar al pie. Mismo ancho para todos.
  */
-function Recibo({ m, p, emisor, proyecto, tarifa, hoy, ivaPct }) {
+function Recibo({ m, p, emisor, emisorCuit, proyecto, tarifa, hoy, ivaPct }) {
   const ri = p.condicion_fiscal === 'RI';
   const texto = detalle(m);
   const total = round2(m.aFacturar + (ri ? m.iva : 0));
@@ -108,7 +108,7 @@ function Recibo({ m, p, emisor, proyecto, tarifa, hoy, ivaPct }) {
         <span><span className="ayuda">En concepto de:</span> {texto}</span>
         <span className="fila-botones" style={{ marginTop: 0 }}>
           <button type="button" className="chico terciario" onClick={() => copiar(texto)}>Copiar</button>
-          <button type="button" className="chico" onClick={() => bajarProforma({ m, p, emisor, proyecto, tarifa, hoy, ivaPct }).catch((e) => alert(`No se pudo generar: ${e.message}`))}>Proforma PDF</button>
+          <button type="button" className="chico" onClick={() => bajarProforma({ m, p, emisor, emisorCuit, proyecto, tarifa, hoy, ivaPct }).catch((e) => alert(`No se pudo generar: ${e.message}`))}>Proforma PDF</button>
         </span>
       </div>
       {m.enCurso && <p className="ayuda">Sigue a bordo: es a la fecha. Si sigue hasta fin de mes: {m.diasProyectados} días, USD {monto(m.aFacturarProyectado)}.</p>}
@@ -148,7 +148,7 @@ export default function FacturacionPersonal({ ctx }) {
   return (
     <section>
       <div className="recibos-sueldo">
-        {personas.map((p) => <Recibo key={p.persona_id} m={p.meses[0]} p={p} emisor={ctx.proyecto.datos?.emisor || 'Terra Mare Services SA'} proyecto={ctx.proyecto.nombre} tarifa={tarifa} hoy={ctx.hoy} ivaPct={Number(ctx.proyecto.datos?.iva_pct ?? 0.21)} />)}
+        {personas.map((p) => <Recibo key={p.persona_id} m={p.meses[0]} p={p} emisor={ctx.proyecto.datos?.emisor || 'Terra Mare Services SA'} emisorCuit={ctx.proyecto.datos?.emisor_cuit ?? ''} proyecto={ctx.proyecto.nombre} tarifa={tarifa} hoy={ctx.hoy} ivaPct={Number(ctx.proyecto.datos?.iva_pct ?? 0.21)} />)}
       </div>
       {errores.length > 0 && <ul className="alertas">{errores.map((e) => <li key={e} className="rojo">{e}</li>)}</ul>}
       <p className="ayuda">

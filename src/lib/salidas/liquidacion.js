@@ -16,7 +16,7 @@ const limpiar = (s) => String(s ?? '')
 
 /**
  * `l` = {
- *   emisor (Terra Mare), proyecto, fechaEmision, nombre, identificacion, categoria, condicion,
+ *   emisor (Terra Mare), emisorCuit, proyecto, fechaEmision, nombre, identificacion, categoria, condicion,
  *   desde, hasta, dias, concepto (texto "en concepto de"), conceptos: [{ nombre, cantidad, tarifa, importe }],
  *   subtotal, iva (0 si no corresponde), ivaPct, total, notas: [texto]
  * }
@@ -52,9 +52,10 @@ export async function pdfLiquidacion(l) {
   txt('PROFORMA', M, y - 4, { fu: 'b', t: 20, c: OSCURO });
   txt('Liquidación de Company Man', M, y - 22, { t: 11, c: GRIS });
   txt(l.emisor, M + W, y - 4, { fu: 'b', t: 11, der: true });
-  txt(`Proyecto: ${l.proyecto}`, M + W, y - 18, { t: 9, c: GRIS, der: true });
-  txt(`Fecha: ${fecha(l.fechaEmision)}`, M + W, y - 30, { t: 9, c: GRIS, der: true });
-  y -= 44;
+  if (l.emisorCuit) txt(`CUIT ${l.emisorCuit}`, M + W, y - 17, { t: 9, der: true });
+  txt(`Proyecto: ${l.proyecto}`, M + W, y - 29, { t: 9, c: GRIS, der: true });
+  txt(`Fecha: ${fecha(l.fechaEmision)}`, M + W, y - 41, { t: 9, c: GRIS, der: true });
+  y -= 50;
   linea(y, OSCURO, 2);
 
   // Datos
@@ -77,6 +78,7 @@ export async function pdfLiquidacion(l) {
   y -= 18;
   txt('FACTURAR A', M, y, { t: 7, c: GRIS });
   txt(l.emisor, M + 80, y, { fu: 'b', t: 10 });
+  if (l.emisorCuit) txt(`CUIT ${l.emisorCuit}`, M + 80 + ancho(l.emisor, 'b', 10) + 12, y, { t: 10 });
   y -= 16;
   txt('EN CONCEPTO DE', M, y, { t: 7, c: GRIS });
   for (const ln of envolver(l.concepto, 'n', 10, W - 80)) { txt(ln, M + 80, y, { t: 10 }); y -= 13; }
