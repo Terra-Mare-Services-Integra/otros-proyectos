@@ -42,6 +42,8 @@ function Mes({ ctx, mes, personal, actual, editando, setEditando }) {
     return r;
   }, [mes, hasta]);
   const total = filas.reduce((a, f) => a + f.dias, 0);
+  // Relleno hasta 31 columnas para que todos los meses tengan el mismo ancho y el resumen quede alineado.
+  const relleno = Array.from({ length: 31 - dias.length }, (_, i) => i);
 
   function clic(persona, celda) {
     if (celda.movimiento) setEditando({ mes, mov: { ...celda.movimiento } });
@@ -62,6 +64,7 @@ function Mes({ ctx, mes, personal, actual, editando, setEditando }) {
                     <div>{DIAS_SEMANA[diaSemana(d)]}</div><div>{Number(d.slice(8))}</div>
                   </th>
                 ))}
+                {relleno.map((i) => <th key={`r${i}`} className="dia-relleno" />)}
                 {RESUMEN.map(([l, n], i) => <th key={l} className={`num res-cal ${i === 0 ? 'res-ini' : ''}`} title={n}><div>{l}</div><div className="ayuda">{n}</div></th>)}
                 <th className="num res-cal">Total</th>
               </tr>
@@ -78,6 +81,7 @@ function Mes({ ctx, mes, personal, actual, editando, setEditando }) {
                       {c.letra}
                     </td>
                   ))}
+                  {relleno.map((i) => <td key={`r${i}`} className="dia-relleno" />)}
                   {porConcepto(f).map((n, i) => <td key={RESUMEN[i][0]} className={`num res-cal ${i === 0 ? 'res-ini' : ''} ${n ? '' : 'apagado'}`}>{n}</td>)}
                   <td className="num fuerte res-cal">{f.dias}{f.sinCertificar > 0 && <div className="ayuda rojo">{f.sinCertificar} sin cert.</div>}</td>
                 </tr>
@@ -87,7 +91,7 @@ function Mes({ ctx, mes, personal, actual, editando, setEditando }) {
               <tfoot>
                 <tr className="subtotal">
                   <td className="fijo">Total del mes</td>
-                  <td colSpan={dias.length} />
+                  <td colSpan={31} />
                   {RESUMEN.map(([l], i) => <td key={l} className={`num res-cal ${i === 0 ? 'res-ini' : ''}`}>{filas.reduce((a, f) => a + porConcepto(f)[i], 0)}</td>)}
                   <td className="num fuerte res-cal">{total}</td>
                 </tr>

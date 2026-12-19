@@ -280,3 +280,10 @@ table.calendario th.res-cal, table.calendario td.res-cal{ min-width:58px; paddin
 table.calendario .res-ini{ border-left:2px solid #c9d2df; }
 table.calendario th.res-cal .ayuda{ font-size:9px; font-weight:400; white-space:nowrap; }
 table.calendario td.res-cal.apagado{ color:#b4bcc8; }
+/* Mismo ancho en todos los meses: nombre, 31 días y resumen con anchos fijos. */
+.tabla.calendario{ table-layout:fixed; }
+.tabla.calendario .fijo{ width:170px; min-width:170px; max-width:170px; overflow:hidden; text-overflow:ellipsis; }
+.tabla.calendario th:not(.fijo):not(.res-cal), .tabla.calendario td:not(.fijo):not(.res-cal){ width:24px; min-width:24px; }
+.tabla.calendario .dia-relleno{ background:transparent; border-color:transparent; }
+table.calendario th.res-cal, table.calendario td.res-cal{ width:56px; min-width:56px; padding:4px 4px; }
+.tabla.calendario{ width:max-content; }
