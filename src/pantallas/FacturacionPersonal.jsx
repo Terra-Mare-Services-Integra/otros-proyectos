@@ -40,21 +40,63 @@ function unir(meses) {
   };
 }
 
-/** Recibo: lo que el Company Man tiene que facturarle a TM. */
-function Recibo({ m, ri, local }) {
+/**
+ * Recibo al estilo recibo de sueldo: datos arriba, conceptos en filas fijas con haberes y deducciones,
+ * y el neto a cobrar al pie. Mismo ancho para todos.
+ */
+function Recibo({ m, p, emisor, proyecto, tarifa }) {
+  const local = p.categoria === 'local';
+  const ri = p.condicion_fiscal === 'RI';
   const texto = detalle(m);
+  const haberes = round2(m.aFacturar + (ri ? m.iva : 0));
+  const deducciones = local ? 0 : m.retencion;
   return (
-    <div className="recibo">
-      <div className="recibo-mes">Del {fecha(m.desde)} al {fecha(m.hasta)}</div>
-      <div className="recibo-concepto">En concepto de: {texto}</div>
-      <dl>
-        <dt>A facturar a TM</dt><dd className="fuerte">USD {monto(m.aFacturar)}</dd>
-        {!local && <><dt>Retención exterior</dt><dd>USD {monto(m.retencion)}</dd><dt>Neto que cobra</dt><dd>USD {monto(m.neto)}</dd></>}
-        {ri && <><dt>IVA</dt><dd>USD {monto(m.iva)}</dd><dt>Total factura</dt><dd className="fuerte">USD {monto(m.total)}</dd></>}
+    <article className="recibo-sueldo">
+      <header className="rs-cabecera">
+        <div>
+          <div className="rs-titulo">Liquidación de Company Man</div>
+          <div className="ayuda">{proyecto}</div>
+        </div>
+        <div className="rs-emisor">{emisor}</div>
+      </header>
+      <dl className="rs-datos">
+        <div><dt>Company Man</dt><dd className="fuerte">{p.nombre}</dd></div>
+        <div><dt>CUIT / ID</dt><dd>{p.identificacion || '—'}</dd></div>
+        <div><dt>Categoría</dt><dd>{CATEGORIAS[p.categoria]}</dd></div>
+        <div><dt>Condición fiscal</dt><dd>{p.condicion_fiscal ? CONDICION[p.condicion_fiscal] : <span className="rojo">falta</span>}</dd></div>
+        <div><dt>Período</dt><dd>{fecha(m.desde)} al {fecha(m.hasta)}</dd></div>
+        <div><dt>Días</dt><dd>{m.dias}</dd></div>
       </dl>
-      {m.enCurso && <p className="ayuda">Sigue a bordo: esto es a la fecha. Si sigue hasta fin de mes: {m.diasProyectados} días, USD {monto(m.aFacturarProyectado)}.</p>}
-      <button type="button" className="chico terciario" onClick={() => copiar(texto)}>Copiar concepto</button>
-    </div>
+      <table className="rs-tabla">
+        <colgroup><col className="rs-c-concepto" /><col className="rs-c-num" /><col className="rs-c-num" /><col className="rs-c-num" /><col className="rs-c-num" /></colgroup>
+        <thead><tr><th>Concepto</th><th className="num">Cantidad</th><th className="num">Valor día</th><th className="num">Haberes</th><th className="num">Deducciones</th></tr></thead>
+        <tbody>
+          {CONCEPTOS.map(([t, n]) => {
+            const cant = m.porTipo[t] ?? 0;
+            return (
+              <tr key={t} className={cant ? '' : 'apagado'}>
+                <td>{n}</td><td className="num">{cant}</td><td className="num">{monto(tarifa(m, t, p.categoria))}</td>
+                <td className="num">{monto(m.importePorTipo[t] ?? 0)}</td><td className="num" />
+              </tr>
+            );
+          })}
+          {ri && <tr><td>IVA 21 %</td><td /><td /><td className="num">{monto(m.iva)}</td><td /></tr>}
+          {!local && <tr><td>Retención impuesto a beneficiarios del exterior (la ingresa TM)</td><td /><td /><td /><td className="num">{monto(m.retencion)}</td></tr>}
+        </tbody>
+        <tfoot>
+          <tr className="rs-subtotal"><td>Totales</td><td className="num">{m.dias}</td><td /><td className="num">{monto(haberes)}</td><td className="num">{deducciones ? monto(deducciones) : ''}</td></tr>
+        </tfoot>
+      </table>
+      <div className="rs-pie">
+        <div className="rs-linea"><span>Factura a Terra Mare</span><strong>USD {monto(ri ? m.total : m.aFacturar)}</strong></div>
+        <div className="rs-neto"><span>Neto a cobrar</span><strong>USD {monto(round2(haberes - deducciones))}</strong></div>
+      </div>
+      <div className="rs-concepto">
+        <span><span className="ayuda">En concepto de:</span> {texto}</span>
+        <button type="button" className="chico terciario" onClick={() => copiar(texto)}>Copiar</button>
+      </div>
+      {m.enCurso && <p className="ayuda">Sigue a bordo: es a la fecha. Si sigue hasta fin de mes: {m.diasProyectados} días, USD {monto(m.aFacturarProyectado)}.</p>}
+    </article>
   );
 }
 
@@ -90,69 +132,9 @@ export default function FacturacionPersonal({ ctx }) {
 
   return (
     <section>
-      {personas.map((p) => {
-        const local = p.categoria === 'local';
-        const ri = p.condicion_fiscal === 'RI';
-        const totales = [
-          ['aFacturar', 'Total a facturar a TM', 'total'],
-          ...(!local ? [['retencion', 'Retención exterior (TM la retiene)', ''], ['neto', 'Neto que cobra', 'fuerte']] : []),
-          ...(ri ? [['iva', 'IVA', ''], ['total', 'Total de la factura', 'fuerte']] : []),
-        ];
-        return (
-          <div key={p.persona_id} className="grupo-reemb">
-            <h3>{p.nombre} <span className="ayuda">{CATEGORIAS[p.categoria]} · {p.condicion_fiscal ? CONDICION[p.condicion_fiscal] : <span className="rojo">falta la condición fiscal</span>}{p.identificacion ? ` · ${p.identificacion}` : ''}</span></h3>
-            <div className="recibos">
-              {p.meses.map((m) => <Recibo key={m.mes} m={m} ri={ri} local={local} />)}
-            </div>
-            <div className="tabla-scroll">
-              <table className="tabla recibo-tabla">
-                <thead>
-                  <tr>
-                    <th rowSpan={2}>Concepto</th>
-                    {p.meses.map((m) => (
-                      <th key={m.mes} colSpan={3} className="col-mes">
-                        Del {fecha(m.desde)} al {fecha(m.hasta)}
-                      </th>
-                    ))}
-                  </tr>
-                  <tr>
-                    {p.meses.map((m) => [
-                      <th key={`${m.mes}c`} className="num col-mes">Cant.</th>,
-                      <th key={`${m.mes}t`} className="num">Tarifa</th>,
-                      <th key={`${m.mes}i`} className="num">Importe</th>,
-                    ])}
-                  </tr>
-                </thead>
-                <tbody>
-                  {CONCEPTOS.map(([t, n]) => (
-                    <tr key={t}>
-                      <td>{n}</td>
-                      {p.meses.map((m) => {
-                        const cant = m.porTipo[t] ?? 0;
-                        return [
-                          <td key={`${m.mes}c`} className={`num col-mes ${cant ? '' : 'apagado'}`}>{cant}</td>,
-                          <td key={`${m.mes}t`} className={`num ${cant ? '' : 'apagado'}`}>{monto(tarifa(m, t, p.categoria))}</td>,
-                          <td key={`${m.mes}i`} className={`num ${cant ? '' : 'apagado'}`}>{monto(m.importePorTipo[t] ?? 0)}</td>,
-                        ];
-                      })}
-                    </tr>
-                  ))}
-                  <tr className="subtotal">
-                    <td>Días</td>
-                    {p.meses.map((m) => [<td key={`${m.mes}c`} className="num col-mes">{m.dias}</td>, <td key={`${m.mes}t`} />, <td key={`${m.mes}i`} />])}
-                  </tr>
-                  {totales.map(([k, n, estilo]) => (
-                    <tr key={k} className={estilo}>
-                      <td>{n}</td>
-                      {p.meses.map((m) => [<td key={`${m.mes}c`} className="col-mes" />, <td key={`${m.mes}t`} />, <td key={`${m.mes}i`} className="num">{monto(m[k])}</td>])}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        );
-      })}
+      <div className="recibos-sueldo">
+        {personas.map((p) => <Recibo key={p.persona_id} m={p.meses[0]} p={p} emisor={ctx.proyecto.datos?.emisor || 'Terra Mare'} proyecto={ctx.proyecto.nombre} tarifa={tarifa} />)}
+      </div>
       {errores.length > 0 && <ul className="alertas">{errores.map((e) => <li key={e} className="rojo">{e}</li>)}</ul>}
       <p className="ayuda">
         USD por todo el período trabajado. Cada día de viaje o a bordo se paga a la tarifa diaria de los parámetros de pago, sin importar cómo se le certifique al cliente.

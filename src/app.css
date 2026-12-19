@@ -250,3 +250,26 @@ table.repartija tr.titulo td{ background:var(--tm-blue-050, #eef3fa); font-size:
 table.recibo-tabla th.col-mes, table.recibo-tabla td.col-mes{ border-left:2px solid var(--border-subtle); }
 table.recibo-tabla td.apagado{ color:#aab; }
 .totales-bucket{ display:flex; flex-wrap:wrap; gap:6px 22px; font-size:13px; padding:8px 2px; border-bottom:1px solid var(--border-subtle); }
+.recibos-sueldo{ display:flex; flex-direction:column; gap:28px; }
+.recibo-sueldo{ width:100%; max-width:860px; border:1px solid #c9d2df; background:#fff; padding:0; font-size:13px; }
+.rs-cabecera{ display:flex; justify-content:space-between; align-items:flex-start; padding:14px 18px; border-bottom:2px solid var(--tm-blue-deep, #1d3557); }
+.rs-titulo{ font-size:15px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--tm-blue-deep, #1d3557); }
+.rs-emisor{ font-weight:600; text-align:right; }
+.rs-datos{ display:grid; grid-template-columns:repeat(3, 1fr); margin:0; border-bottom:1px solid #c9d2df; }
+.rs-datos > div{ padding:8px 18px; border-right:1px solid #e3e8ef; border-bottom:1px solid #e3e8ef; }
+.rs-datos dt{ font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:#6b7686; }
+.rs-datos dd{ margin:2px 0 0; }
+.rs-tabla{ width:100%; border-collapse:collapse; table-layout:fixed; }
+.rs-tabla col.rs-c-concepto{ width:40%; }
+.rs-tabla col.rs-c-num{ width:15%; }
+.rs-tabla th{ font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:#6b7686; text-align:left; padding:8px 18px; border-bottom:1px solid #c9d2df; background:#f5f7fa; }
+.rs-tabla td{ padding:6px 18px; border-bottom:1px dotted #e3e8ef; font-variant-numeric:tabular-nums; }
+.rs-tabla th.num, .rs-tabla td.num{ text-align:right; }
+.rs-tabla tr.apagado td{ color:#aab3c0; }
+.rs-tabla tr.rs-subtotal td{ font-weight:600; border-top:1px solid #c9d2df; border-bottom:none; background:#f5f7fa; }
+.rs-pie{ display:flex; justify-content:flex-end; gap:24px; align-items:center; padding:12px 18px; border-top:2px solid var(--tm-blue-deep, #1d3557); }
+.rs-linea{ display:flex; gap:12px; align-items:baseline; }
+.rs-neto{ display:flex; gap:12px; align-items:baseline; background:var(--tm-blue-deep, #1d3557); color:#fff; padding:8px 14px; }
+.rs-neto strong{ font-size:16px; }
+.rs-concepto{ display:flex; justify-content:space-between; gap:12px; align-items:center; padding:10px 18px; border-top:1px solid #e3e8ef; }
+.recibo-sueldo > .ayuda{ padding:0 18px 12px; }
