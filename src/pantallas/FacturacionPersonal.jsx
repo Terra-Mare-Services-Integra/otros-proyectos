@@ -3,6 +3,7 @@ import { fecha, monto } from '../lib/formato.js';
 import { facturacionPersonal, parametrosVigentes, tarifaCM } from '../lib/calculo/costos.js';
 import { CATEGORIAS } from '../lib/calculo/certificacion.js';
 import { round2 } from '../lib/calculo/fechas.js';
+import { guardarEnDisco } from '../lib/archivos.js';
 
 const CONDICION = { RI: 'Responsable Inscripto', monotributo: 'Monotributo', exterior: 'Del exterior' };
 
@@ -40,11 +41,27 @@ function unir(meses) {
   };
 }
 
+/** Descarga la liquidación como proforma en PDF. */
+async function bajarProforma({ m, p, emisor, proyecto, tarifa, hoy, ivaPct }) {
+  const { pdfLiquidacion } = await import('../lib/salidas/liquidacion.js');
+  const ri = p.condicion_fiscal === 'RI';
+  const bytes = await pdfLiquidacion({
+    emisor, proyecto, fechaEmision: hoy, nombre: p.nombre, identificacion: p.identificacion,
+    categoria: CATEGORIAS[p.categoria], condicion: p.condicion_fiscal ? CONDICION[p.condicion_fiscal] : '',
+    desde: m.desde, hasta: m.hasta, dias: m.dias, concepto: detalle(m),
+    conceptos: CONCEPTOS.map(([t, n]) => ({ nombre: n, cantidad: m.porTipo[t] ?? 0, tarifa: tarifa(m, t), importe: m.importePorTipo[t] ?? 0 })),
+    subtotal: m.aFacturar, iva: ri ? m.iva : 0, ivaPct, total: ri ? m.total : m.aFacturar,
+    notas: m.enCurso ? [`Sigue a bordo: liquidación al ${hoy.split('-').reverse().join('/')}.`] : [],
+  });
+  const nombre = `Proforma ${p.nombre} ${m.desde} al ${m.hasta}.pdf`.replace(/[^\w .-]+/g, '_');
+  guardarEnDisco(new Blob([bytes], { type: 'application/pdf' }), nombre);
+}
+
 /**
  * Recibo al estilo recibo de sueldo: datos arriba, conceptos en filas fijas con haberes y deducciones,
  * y el neto a cobrar al pie. Mismo ancho para todos.
  */
-function Recibo({ m, p, emisor, proyecto, tarifa }) {
+function Recibo({ m, p, emisor, proyecto, tarifa, hoy, ivaPct }) {
   const local = p.categoria === 'local';
   const ri = p.condicion_fiscal === 'RI';
   const texto = detalle(m);
@@ -90,7 +107,10 @@ function Recibo({ m, p, emisor, proyecto, tarifa }) {
       </div>
       <div className="rs-concepto">
         <span><span className="ayuda">En concepto de:</span> {texto}</span>
-        <button type="button" className="chico terciario" onClick={() => copiar(texto)}>Copiar</button>
+        <span className="fila-botones" style={{ marginTop: 0 }}>
+          <button type="button" className="chico terciario" onClick={() => copiar(texto)}>Copiar</button>
+          <button type="button" className="chico" onClick={() => bajarProforma({ m, p, emisor, proyecto, tarifa, hoy, ivaPct }).catch((e) => alert(`No se pudo generar: ${e.message}`))}>Proforma PDF</button>
+        </span>
       </div>
       {!local && m.grossup > 0 && <p className="rs-costo-tm">Costo adicional para TM, fuera de esta factura: grossing up por la retención del exterior <strong>USD {monto(m.grossup)}</strong>.</p>}
       {m.enCurso && <p className="ayuda">Sigue a bordo: es a la fecha. Si sigue hasta fin de mes: {m.diasProyectados} días, USD {monto(m.aFacturarProyectado)}.</p>}
@@ -120,7 +140,7 @@ export default function FacturacionPersonal({ ctx }) {
   // Tarifa por día de un concepto en un mes, aunque no se haya dado (para la fila fija).
   const tarifa = (m, tipo) => {
     if (m.tarifaPorTipo[tipo] != null) return m.tarifaPorTipo[tipo];
-    const par = parametrosVigentes(ctx.parametros, m.desde ?? ctx.hoy);
+    const par = parametrosVigentes(ctx.parametros, m.desde ?? ctx.hoy, m.persona_id);
     return par ? tarifaCM(par, tipo) : null;
   };
 
@@ -130,7 +150,7 @@ export default function FacturacionPersonal({ ctx }) {
   return (
     <section>
       <div className="recibos-sueldo">
-        {personas.map((p) => <Recibo key={p.persona_id} m={p.meses[0]} p={p} emisor={ctx.proyecto.datos?.emisor || 'Terra Mare'} proyecto={ctx.proyecto.nombre} tarifa={tarifa} />)}
+        {personas.map((p) => <Recibo key={p.persona_id} m={p.meses[0]} p={p} emisor={ctx.proyecto.datos?.emisor || 'Terra Mare Services SA'} proyecto={ctx.proyecto.nombre} tarifa={tarifa} hoy={ctx.hoy} ivaPct={Number(ctx.proyecto.datos?.iva_pct ?? 0.21)} />)}
       </div>
       {errores.length > 0 && <ul className="alertas">{errores.map((e) => <li key={e} className="rojo">{e}</li>)}</ul>}
       <p className="ayuda">

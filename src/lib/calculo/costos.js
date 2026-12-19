@@ -1,9 +1,23 @@
 // Costo interno (nunca va al cliente): pago a los Company Man, Aequora y margen bruto.
 import { diasEntre, round2, sumar, sumarDias, ultimoDiaDelMes } from './fechas.js';
 
-/** Parámetros vigentes a una fecha (última fila con vigente_desde ≤ fecha). */
-export const parametrosVigentes = (parametros, fecha) =>
-  [...(parametros ?? [])].sort((a, b) => a.vigente_desde.localeCompare(b.vigente_desde)).filter((p) => p.vigente_desde <= fecha).at(-1) ?? null;
+const CAMPOS_CM = ['neto_dia', 'cm_overlap', 'cm_mob_demob', 'cm_standby'];
+const vigente = (filas, fecha) =>
+  [...filas].sort((a, b) => a.vigente_desde.localeCompare(b.vigente_desde)).filter((p) => p.vigente_desde <= fecha).at(-1) ?? null;
+
+/**
+ * Parámetros vigentes a una fecha (última fila general con vigente_desde ≤ fecha). Con `personaId`, la tarifa propia
+ * de ese Company Man vigente a la fecha reemplaza las columnas CM que tenga cargadas.
+ */
+export function parametrosVigentes(parametros, fecha, personaId) {
+  const general = vigente((parametros ?? []).filter((p) => !p.persona_id), fecha);
+  if (!general || !personaId) return general;
+  const propia = vigente((parametros ?? []).filter((p) => p.persona_id === personaId), fecha);
+  if (!propia) return general;
+  const r = { ...general, propia: true };
+  for (const k of CAMPOS_CM) if (propia[k] != null && propia[k] !== '') r[k] = propia[k];
+  return r;
+}
 
 const aequoraPorTipo = (p, tipo) =>
   Number(
@@ -29,7 +43,7 @@ export const aequoraDia = (p, tipo) =>
 export function costoLineas(lineas, parametros) {
   const errores = [];
   const costos = (lineas ?? []).map((l) => {
-    const p = parametrosVigentes(parametros, l.desde);
+    const p = parametrosVigentes(parametros, l.desde, l.persona_id);
     if (!p) {
       errores.push(`No hay parámetros de pago vigentes al ${l.desde}.`);
       return { ...l, neto: 0, aFacturar: 0, retencion: 0, aequora: 0 };
@@ -109,7 +123,7 @@ export function facturacionPersonal({ movimientos, personal, parametros, tope, i
       const real = hastaMes <= fin ? hastaMes : fin;
       const diasReal = real >= ini ? diasEntre(ini, real) : 0;
       const diasProy = diasEntre(ini, hastaMes);
-      const par = parametrosVigentes(parametros, ini);
+      const par = parametrosVigentes(parametros, ini, p.id);
       if (!par) { errores.add(`No hay parámetros de pago vigentes al ${ini}.`); continue; }
       const factor = p.categoria === 'extranjero' ? 1 + Number(par.grossup_extranjero) : 1;
       const clave = `${p.id}|${mes}`;

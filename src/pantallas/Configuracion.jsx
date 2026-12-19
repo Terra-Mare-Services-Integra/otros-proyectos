@@ -370,7 +370,7 @@ export default function Configuracion({ ctx }) {
       <section>
         <h3>Parámetros de pago (costo interno, no va al cliente)</h3>
         <TablaEditable
-          tabla="op_parametros_pago" filas={ctx.parametros ?? []} alGuardar={() => ctx.recargar('parametros')} textoNueva="+ Nueva vigencia"
+          tabla="op_parametros_pago" filas={(ctx.parametros ?? []).filter((x) => !x.persona_id)} alGuardar={() => ctx.recargar('parametros')} textoNueva="+ Nueva vigencia"
           nueva={{ proyecto_id: pid, vigente_desde: hoyIso }}
           columnas={[
             { k: 'vigente_desde', nombre: 'Vigente desde', tipo: 'fecha', requerido: true },
@@ -386,6 +386,21 @@ export default function Configuracion({ ctx }) {
             { k: 'notas', nombre: 'Notas', tipo: 'texto', ancho: 220 },
           ]}
         />
+        <h4>Tarifa propia de un Company Man</h4>
+        <TablaEditable
+          tabla="op_parametros_pago" filas={(ctx.parametros ?? []).filter((x) => x.persona_id)} alGuardar={() => ctx.recargar('parametros')} textoNueva="+ Tarifa propia" borrable
+          nueva={{ proyecto_id: pid, vigente_desde: hoyIso }}
+          columnas={[
+            { k: 'persona_id', nombre: 'Company Man', tipo: 'select', opciones: [['', 'Elegir…'], ...ctx.personal.map((x) => [x.id, x.nombre])], requerido: true },
+            { k: 'vigente_desde', nombre: 'Vigente desde', tipo: 'fecha', requerido: true },
+            { k: 'neto_dia', nombre: 'CM Offshore', tipo: 'numero', placeholder: '= general' },
+            { k: 'cm_overlap', nombre: 'CM Overlap', tipo: 'numero', placeholder: '= general' },
+            { k: 'cm_mob_demob', nombre: 'CM Mob/Demob', tipo: 'numero', placeholder: '= general' },
+            { k: 'cm_standby', nombre: 'CM Standby', tipo: 'numero', placeholder: '= general' },
+            { k: 'notas', nombre: 'Notas', tipo: 'texto', ancho: 220 },
+          ]}
+        />
+        <p className="ayuda">Para quien cobra distinto que la tarifa general. Desde su fecha, reemplaza solo los conceptos que tengan valor; los vacíos siguen la tarifa general. Lo que cobra Aequora no cambia: la diferencia sale o entra en su margen.</p>
         <p className="ayuda">CM = lo que cobra el Company Man por día, local o extranjero (vacío = igual que Offshore). Aequora = lo que cobra Aequora por día en total; TM le paga al Company Man y a Aequora la diferencia (vacío = CM + margen Aequora anterior). El gross-up va como fracción (0,417599 = 41,7599 %) y es un costo adicional de TM por los extranjeros.</p>
       </section>
     </>
