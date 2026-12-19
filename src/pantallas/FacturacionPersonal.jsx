@@ -62,7 +62,6 @@ async function bajarProforma({ m, p, emisor, proyecto, tarifa, hoy, ivaPct }) {
  * y el neto a cobrar al pie. Mismo ancho para todos.
  */
 function Recibo({ m, p, emisor, proyecto, tarifa, hoy, ivaPct }) {
-  const local = p.categoria === 'local';
   const ri = p.condicion_fiscal === 'RI';
   const texto = detalle(m);
   const total = round2(m.aFacturar + (ri ? m.iva : 0));
