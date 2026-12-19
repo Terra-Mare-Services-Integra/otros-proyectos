@@ -62,7 +62,7 @@ export default function CertificacionAequora({ ctx }) {
             <Mes key={m} ctx={ctxPeriodo} mes={m} personal={personal} actual={false} editando={null} setEditando={() => {}} />
           ))}
           <h3>Facturación del personal</h3>
-          <FacturacionPersonal ctx={ctxPeriodo} />
+          <FacturacionPersonal ctx={ctxPeriodo} conPago={false} />
         </>
       )}
     </section>

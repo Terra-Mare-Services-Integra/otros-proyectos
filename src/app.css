@@ -314,3 +314,6 @@ table.tarifas-cm input.celda{ width:110px; }
 .selector-vista{ display:inline-flex; border:1px solid #c9d2df; margin:20px 0 0; }
 .selector-vista button{ background:#fff; border:0; padding:8px 18px; font-weight:600; color:#4a5568; cursor:pointer; }
 .selector-vista button.activa{ background:var(--tm-blue-deep, #1d3557); color:#fff; }
+.recibo-sueldo .rs-pagado{ display:flex; flex-direction:row; justify-content:flex-start; padding:0 14px 10px; align-items:center; gap:10px; margin-top:10px; font-size:12px; font-weight:600; color:#4a5568;  }
+.recibo-sueldo .rs-pagado input{ width:auto; }
+@media print{ .rs-pagado{ display:none; } }
