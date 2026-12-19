@@ -77,3 +77,21 @@ test('resultado TM: las 5 líneas cierran', async () => {
   assert.equal(total.gastos, 0);
   assert.equal(total.resultado, 85);
 });
+
+test('caja: el Company Man que paga Aequora no sale de TM y se suma a la transferencia', async () => {
+  const { movimientosCaja, totalesCaja, curvaDiaria } = await import('../src/lib/calculo/caja.js');
+  const filas = [{ clave: 'a', certificado: { id: 'c1', numero: 1, cobro_fecha: '2030-02-10', total: 1000 }, totales: { total: 1000 } }];
+  const mov = movimientosCaja({
+    filas, cliente: 'X',
+    companyMen: [{ persona_id: 'a', nombre: 'A', neto: 300 }, { persona_id: 'b', nombre: 'B', neto: 200 }],
+    pagos: { a: { fecha: '2030-02-01', por: 'aequora' }, b: '2030-02-05' },
+    aequora: { aTransferir: 100, fecha: null }, reembolsables: [], costos: [],
+  });
+  const t = totalesCaja(mov);
+  assert.equal(t.cobrado, 1000);
+  assert.equal(t.pagado, 200);      // solo B sale de TM
+  assert.equal(t.aPagar, 400);      // transferencia 100 + 300 que pagó Aequora por A
+  const curva = curvaDiaria(mov, '2030-02-01');
+  assert.equal(curva.at(-1).saldo, 800);
+  assert.equal(curva.length, 10);
+});

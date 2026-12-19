@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { fecha, mensajeError, monto } from '../lib/formato.js';
 import { supabase } from '../lib/supabase.js';
+import { PAGADORES, pagoCM } from '../lib/calculo/caja.js';
 import { facturacionPersonal, parametrosVigentes, tarifaCM } from '../lib/calculo/costos.js';
 import { CATEGORIAS } from '../lib/calculo/certificacion.js';
 import { round2 } from '../lib/calculo/fechas.js';
@@ -113,10 +114,17 @@ function Recibo({ m, p, emisor, emisorCuit, proyecto, tarifa, hoy, ivaPct, pagad
         </span>
       </div>
       {onPagado && (
-        <label className="rs-pagado">Pagado el
-          <input type="date" defaultValue={pagado ?? ''} key={pagado ?? ''} onBlur={(e) => onPagado(e.target.value || null)} />
-          {!pagado && <span className="chip alerta">Pendiente</span>}
-        </label>
+        <div className="rs-pagado">
+          <label>Pagado por
+            <select value={pagado.por} onChange={(e) => onPagado({ ...pagado, por: e.target.value })}>
+              {Object.entries(PAGADORES).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+            </select>
+          </label>
+          <label>Pagado el
+            <input type="date" defaultValue={pagado.fecha ?? ''} key={pagado.fecha ?? ''} onBlur={(e) => onPagado({ ...pagado, fecha: e.target.value || null })} />
+          </label>
+          {!pagado.fecha && <span className="chip alerta">Pendiente</span>}
+        </div>
       )}
       {m.enCurso && <p className="ayuda">Sigue a bordo: es a la fecha. Si sigue hasta fin de mes: {m.diasProyectados} días, USD {monto(m.aFacturarProyectado)}.</p>}
     </article>
@@ -127,7 +135,8 @@ function Recibo({ m, p, emisor, emisorCuit, proyecto, tarifa, hoy, ivaPct, pagad
 export default function FacturacionPersonal({ ctx, conPago = true }) {
   const pagos = ctx.proyecto.datos?.pagos_cm ?? {};
   async function guardarPago(personaId, f) {
-    if ((pagos[personaId] ?? null) === f) return;
+    const antes = pagoCM(pagos, personaId);
+    if (antes.fecha === f.fecha && antes.por === f.por) return;
     try {
       const datos = { ...(ctx.proyecto.datos ?? {}), pagos_cm: { ...pagos, [personaId]: f } };
       const r = await supabase.from('op_proyectos').update({ datos }).eq('id', ctx.proyecto.id);
@@ -167,7 +176,7 @@ export default function FacturacionPersonal({ ctx, conPago = true }) {
   return (
     <section>
       <div className="recibos-sueldo">
-        {personas.map((p) => <Recibo key={p.persona_id} m={p.meses[0]} p={p} emisor={ctx.proyecto.datos?.emisor || 'Terra Mare Services SA'} emisorCuit={ctx.proyecto.datos?.emisor_cuit ?? ''} proyecto={ctx.proyecto.nombre} tarifa={tarifa} hoy={ctx.hoy} ivaPct={Number(ctx.proyecto.datos?.iva_pct ?? 0.21)} pagado={pagos[p.persona_id]} onPagado={conPago && ctx.editor ? (f) => guardarPago(p.persona_id, f) : null} />)}
+        {personas.map((p) => <Recibo key={p.persona_id} m={p.meses[0]} p={p} emisor={ctx.proyecto.datos?.emisor || 'Terra Mare Services SA'} emisorCuit={ctx.proyecto.datos?.emisor_cuit ?? ''} proyecto={ctx.proyecto.nombre} tarifa={tarifa} hoy={ctx.hoy} ivaPct={Number(ctx.proyecto.datos?.iva_pct ?? 0.21)} pagado={pagoCM(pagos, p.persona_id)} onPagado={conPago && ctx.editor ? (f) => guardarPago(p.persona_id, f) : null} />)}
       </div>
       {errores.length > 0 && <ul className="alertas">{errores.map((e) => <li key={e} className="rojo">{e}</li>)}</ul>}
       <p className="ayuda">

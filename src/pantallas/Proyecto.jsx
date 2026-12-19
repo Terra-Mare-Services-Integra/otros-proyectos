@@ -9,6 +9,7 @@ import TipoCambio from './TipoCambio.jsx';
 import Certificados from './Certificados.jsx';
 import Configuracion from './Configuracion.jsx';
 import Gastos from './Gastos.jsx';
+import Distribucion from './Distribucion.jsx';
 import Cashflow from './Cashflow.jsx';
 import FacturacionPersonal from './FacturacionPersonal.jsx';
 import CertificacionAequora from './CertificacionAequora.jsx';
@@ -18,7 +19,8 @@ const PESTANAS = [
   ['calendario', 'Calendario'],
   ['gastos', 'Gastos'],
   ['facturacion', 'Facturación del personal'],
-  ['cashflow', 'Distribución de ingresos'],
+  ['distribucion', 'Distribución de ingresos'],
+  ['cashflow', 'Cashflow'],
   ['tc', 'Tipo de cambio'],
   ['certificados', 'Certificaciones VMOS'],
   ['aequora', 'Certificaciones Aequoramarine'],
@@ -82,7 +84,7 @@ export default function Proyecto({ id, pestana, editor }) {
   if (proyecto === null) return <><a className="volver" href="#/">← Proyectos</a><p className="aviso">No existe el proyecto o no tenés acceso.</p></>;
   if (!ctx) return <p className="aviso">Cargando…</p>;
 
-  const visibles = PESTANAS.filter(([k]) => !['config', 'cashflow', 'facturacion', 'aequora'].includes(k) || editor);
+  const visibles = PESTANAS.filter(([k]) => !['config', 'distribucion', 'cashflow', 'facturacion', 'aequora'].includes(k) || editor);
   const pedida = { movimientos: 'calendario', reembolsables: 'gastos', costos: 'gastos' }[pestana] ?? pestana;
   const actual = visibles.some(([k]) => k === pedida) ? pedida : 'resumen';
   return (
@@ -113,6 +115,7 @@ export default function Proyecto({ id, pestana, editor }) {
       {actual === 'tc' && <TipoCambio ctx={ctx} />}
       {actual === 'certificados' && <Certificados ctx={ctx} />}
       {actual === 'facturacion' && <FacturacionPersonal ctx={ctx} />}
+      {actual === 'distribucion' && <Distribucion ctx={ctx} />}
       {actual === 'cashflow' && <Cashflow ctx={ctx} />}
       {actual === 'aequora' && <CertificacionAequora ctx={ctx} />}
       {actual === 'config' && <Configuracion ctx={ctx} />}

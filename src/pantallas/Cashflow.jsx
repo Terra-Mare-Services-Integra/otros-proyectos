@@ -1,93 +1,144 @@
 import { useMemo } from 'react';
 import { supabase } from '../lib/supabase.js';
-import { aNumero, mensajeError, monto } from '../lib/formato.js';
+import { fecha, mensajeError, monto } from '../lib/formato.js';
 import { filasResumen } from '../lib/proyecto.js';
-import { CONCEPTO_NOMBRE, cuadrosResultados } from '../lib/calculo/resultados.js';
+import { facturacionPersonal } from '../lib/calculo/costos.js';
+import { cuadrosResultados } from '../lib/calculo/resultados.js';
+import { curvaDiaria, movimientosCaja, totalesCaja } from '../lib/calculo/caja.js';
+import { round2 } from '../lib/calculo/fechas.js';
 
-const COLS = [
-  ['dias', 'Días', 'cant'], ['facturado', 'Facturado VMOS'], ['aequora', 'Tarifa Aequora'],
-  ['cm', 'Company Man'], ['transferencia', 'Transferencia Aequora'], ['margenTM', 'Margen TM'], ['grossup', 'Grossing up (a dividir)'],
-];
-const suma = (filas, k) => Math.round(filas.reduce((a, f) => a + Number(f[k] ?? 0), 0) * 100) / 100;
+const fechaCorta = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
-/** Todo lo certificado (y lo en curso) abierto por persona y concepto. */
-function PorPersona({ lineas }) {
-  const personas = [...new Set(lineas.map((l) => l.persona_id))];
-  const celda = (k, v, tipo) => <td key={k} className={`num ${['margenTM', 'grossup'].includes(k) ? 'fuerte' : ''}`}>{tipo === 'cant' ? v : monto(v)}</td>;
+/** Ingresos y egresos acumulados día a día. Línea llena hasta hoy, punteada lo estimado. */
+function Curva({ puntos, hoy }) {
+  if (puntos.length < 2) return null;
+  const W = 900; const H = 240; const L = 70; const R = 12; const T = 12; const B = 28;
+  const max = Math.max(...puntos.map((p) => Math.max(p.ent, p.sal)), 1);
+  const x = (i) => L + (i / (puntos.length - 1)) * (W - L - R);
+  const y = (v) => T + (1 - v / max) * (H - T - B);
+  const iHoy = puntos.findIndex((p) => p.fecha > hoy);
+  const corte = iHoy === -1 ? puntos.length - 1 : Math.max(iHoy - 1, 0);
+  const linea = (k, desde, hasta) => puntos.slice(desde, hasta + 1).map((p, j) => `${j ? 'L' : 'M'}${x(desde + j).toFixed(1)},${y(p[k]).toFixed(1)}`).join('');
+  const marcas = [0, 0.5, 1].map((f) => round2(max * f));
+  const etiquetas = puntos.map((p, i) => ({ p, i })).filter(({ p, i }) => i === 0 || i === puntos.length - 1 || p.fecha.endsWith('-01'));
+  const serie = (k, color) => (
+    <>
+      <path d={linea(k, 0, corte)} fill="none" stroke={color} strokeWidth="2.5" />
+      {corte < puntos.length - 1 && <path d={linea(k, corte, puntos.length - 1)} fill="none" stroke={color} strokeWidth="2" strokeDasharray="5 4" />}
+    </>
+  );
   return (
-    <section>
-      <h3>Por persona y concepto (USD, todo el proyecto)</h3>
-      <div className="tabla-scroll">
-        <table className="tabla">
-          <thead><tr><th>Company Man</th><th>Concepto</th>{COLS.map(([k, n]) => <th key={k} className="num">{n}</th>)}</tr></thead>
-          <tbody>
-            {personas.map((pid) => {
-              const filas = lineas.filter((l) => l.persona_id === pid);
-              return [
-                ...filas.map((l, i) => (
-                  <tr key={`${pid}${l.concepto}`}>
-                    <td>{i === 0 ? <>{l.persona}<div className="ayuda">{l.categoria === 'extranjero' ? 'Extranjero' : 'Local'}</div></> : ''}</td>
-                    <td>{CONCEPTO_NOMBRE[l.concepto] ?? l.concepto}</td>
-                    {COLS.map(([k, , t]) => celda(k, l[k], t))}
-                  </tr>
-                )),
-                <tr key={`${pid}-sub`} className="subtotal"><td /><td>Subtotal</td>{COLS.map(([k, , t]) => celda(k, suma(filas, k), t))}</tr>,
-              ];
-            })}
-            <tr className="total"><td>Total</td><td />{COLS.map(([k, , t]) => celda(k, suma(lineas, k), t))}</tr>
-          </tbody>
-        </table>
-      </div>
-      <p className="ayuda">Facturado VMOS = días × tarifa al cliente = tarifa Aequora + margen TM + grossing up. Tarifa Aequora = Company Man + transferencia a Aequora. Grossing up = lo que VMOS paga de más por los extranjeros sobre la tarifa local: queda entero para dividir.</p>
-    </section>
+    <svg viewBox={`0 0 ${W} ${H}`} className="curva-caja" role="img" aria-label="Ingresos y egresos acumulados">
+      {marcas.map((v) => (
+        <g key={v}>
+          <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="#e3e8ef" />
+          <text x={L - 8} y={y(v) + 4} textAnchor="end" className="eje">{monto(v).replace(/,00$/, '')}</text>
+        </g>
+      ))}
+      {etiquetas.map(({ p, i }) => <text key={p.fecha} x={x(i)} y={H - 8} textAnchor="middle" className="eje">{fechaCorta(p.fecha)}</text>)}
+      {iHoy > 0 && <line x1={x(corte)} x2={x(corte)} y1={T} y2={H - B} stroke="#9aa5b4" strokeDasharray="2 3" />}
+      {serie('ent', '#2e8b57')}
+      {serie('sal', '#c0392b')}
+    </svg>
   );
 }
 
-/** Decisión: qué parte del grossing up queda para TM (el resto es de Aequoramarine). Se guarda en el proyecto. */
-function DivisionGrossup({ ctx, total }) {
-  const pct = ctx.proyecto.datos?.grossup_tm_pct;
-  const definido = pct != null && pct !== '';
-  async function guardar(texto) {
-    const v = texto.trim() === '' ? null : aNumero(texto);
-    if (v != null && (v < 0 || v > 100)) { alert('Tiene que ser un porcentaje entre 0 y 100.'); return; }
-    if (v === (definido ? Number(pct) : null)) return;
+/** Cobros vs pagos de Terra Mare, quién pagó cada cosa y la curva día a día. Solo para quien edita. */
+export default function Cashflow({ ctx }) {
+  const datos = useMemo(() => ctx.proyecto.datos ?? {}, [ctx.proyecto.datos]);
+  const filas = useMemo(() => filasResumen(ctx, ctx.hoy), [ctx]);
+  const mov = useMemo(() => {
+    if (!ctx.parametros?.length) return [];
+    const { filas: fp } = facturacionPersonal({ movimientos: ctx.movimientos, personal: ctx.personal, parametros: ctx.parametros, tope: ctx.hoy });
+    const porPersona = new Map();
+    for (const f of fp) {
+      const p = porPersona.get(f.persona_id) ?? { persona_id: f.persona_id, nombre: f.nombre, neto: 0 };
+      p.neto = round2(p.neto + f.aFacturar);
+      porPersona.set(f.persona_id, p);
+    }
+    const res = cuadrosResultados(filas, ctx.tarifas, ctx.costos, ctx.reembolsables);
+    const pct = datos.grossup_tm_pct;
+    const grossupAequora = pct == null || pct === '' ? 0 : round2(res.tm.grossup * (1 - Number(pct) / 100));
+    return movimientosCaja({
+      filas, companyMen: [...porPersona.values()], pagos: datos.pagos_cm, cliente: ctx.proyecto.cliente || 'cliente',
+      aequora: { aTransferir: res.aequora.aTransferir, fecha: datos.pago_aequora_fecha }, grossupAequora,
+      reembolsables: ctx.reembolsables, costos: ctx.costos,
+    });
+  }, [ctx, filas, datos]);
+  const t = useMemo(() => totalesCaja(mov), [mov]);
+  const puntos = useMemo(() => curvaDiaria(mov, ctx.proyecto.inicio), [mov, ctx.proyecto.inicio]);
+
+  async function fechaAequora(f) {
+    if ((datos.pago_aequora_fecha ?? null) === f) return;
     try {
-      const r = await supabase.from('op_proyectos').update({ datos: { ...(ctx.proyecto.datos ?? {}), grossup_tm_pct: v } }).eq('id', ctx.proyecto.id);
+      const r = await supabase.from('op_proyectos').update({ datos: { ...datos, pago_aequora_fecha: f } }).eq('id', ctx.proyecto.id);
       if (r.error) throw r.error;
       await ctx.recargar('proyecto');
     } catch (e) {
       alert(`No se pudo guardar: ${mensajeError(e)}`);
     }
   }
-  const tm = definido ? Math.round(total * Number(pct)) / 100 : null;
-  return (
-    <section>
-      <h3>División del grossing up</h3>
-      <div className="division-gu">
-        <div>A dividir<div className="kpi-tm-valor">USD {monto(total)}</div></div>
-        <label>Terra Mare %
-          <input key={String(pct)} className="celda num" style={{ width: 80 }} inputMode="decimal" defaultValue={definido ? String(pct).replace('.', ',') : ''} placeholder="a definir"
-            onBlur={(e) => guardar(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-        </label>
-        <div>Terra Mare<div className="kpi-tm-valor">{definido ? monto(tm) : '—'}</div></div>
-        <div>Aequoramarine{definido && ` (${Math.round((100 - Number(pct)) * 100) / 100} %)`}<div className="kpi-tm-valor">{definido ? monto(Math.round((total - tm) * 100) / 100) : '—'}</div></div>
-      </div>
-    </section>
-  );
-}
 
-/** Detalle por persona y concepto, y la decisión de cómo se divide el grossing up. Solo para quien edita. */
-export default function Cashflow({ ctx }) {
-  const filas = useMemo(() => filasResumen(ctx, ctx.hoy), [ctx]);
-  const res = useMemo(() => cuadrosResultados(filas, ctx.tarifas, ctx.costos, ctx.reembolsables), [filas, ctx.tarifas, ctx.costos, ctx.reembolsables]);
-  if (!ctx.parametros) return <div className="vacio">Faltan los parámetros de pago (Configuración).</div>;
-  if (!filas.length) return <div className="vacio">Todavía no hay días ni comprobantes cargados.</div>;
+  if (!ctx.parametros?.length) return <div className="vacio">Faltan los parámetros de pago (Configuración).</div>;
+  if (!mov.length) return <div className="vacio">Todavía no hay cobros ni pagos.</div>;
+  const saldoHoy = round2(t.cobrado - t.pagado);
+  const KPIS = [
+    ['Cobrado', t.cobrado, `de ${monto(t.cobrado + t.aCobrar)} · falta ${monto(t.aCobrar)}`],
+    ['Pagado', t.pagado, `de ${monto(t.pagado + t.aPagar)} · falta ${monto(t.aPagar)}`],
+    ['Caja hoy', saldoHoy, 'Cobrado − pagado'],
+    ['Al cierre', round2(saldoHoy + t.aCobrar - t.aPagar), 'Cuando se cobre y pague todo'],
+  ];
 
   return (
     <>
-      <PorPersona lineas={res.lineas} />
-      <DivisionGrossup ctx={ctx} total={res.tm.grossup} />
-      <p className="ayuda">Los resultados de Terra Mare, Aequoramarine y el total están en Resumen. La fecha de pago a cada Company Man se pone en Facturación del personal.</p>
+      <section>
+        <h3>Caja de Terra Mare (USD sin IVA)</h3>
+        <div className="kpis-tm">
+          {KPIS.map(([n, v, ayuda], i) => (
+            <div key={n} className={`kpi-tm ${i === 3 ? 'kpi-resultado' : ''}`}>
+              <div className="kpi-tm-nombre">{n}</div>
+              <div className={`kpi-tm-valor ${v < 0 && i !== 3 ? 'rojo' : ''}`}>{monto(v)}</div>
+              <div className="ayuda">{ayuda}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <h3>Curva día a día</h3>
+        <div className="leyenda-curva"><span className="l-ent" /> Cobros acumulados <span className="l-sal" /> Pagos acumulados <span className="ayuda">· punteado = estimado</span></div>
+        <Curva puntos={puntos} hoy={ctx.hoy} />
+      </section>
+
+      <section>
+        <h3>Movimientos</h3>
+        <div className="tabla-scroll">
+          <table className="tabla">
+            <thead><tr><th>Fecha</th><th>Concepto</th><th>Pagó / cobra</th><th className="num">Entra</th><th className="num">Sale</th><th className="num">Saldo TM</th></tr></thead>
+            <tbody>
+              {mov.map((m) => (
+                <tr key={m.clave} className={m.real ? '' : 'apagada'}>
+                  <td>
+                    {m.editable
+                      ? <input type="date" className="celda" defaultValue={m.fecha ?? ''} key={m.fecha ?? ''} onBlur={(e) => fechaAequora(e.target.value || null)} />
+                      : (m.fecha ? fecha(m.fecha) : <span className="chip alerta">Pendiente</span>)}
+                    {m.fecha && !m.real && !m.editable && <div className="ayuda">estimada</div>}
+                  </td>
+                  <td>{m.concepto}<div className="ayuda">{m.ref}</div></td>
+                  <td>{m.quien}</td>
+                  <td className="num">{m.importe > 0 ? monto(m.importe) : ''}</td>
+                  <td className="num">{m.importe < 0 ? monto(-m.importe) : (m.informativo ? <span className="ayuda">{monto(m.informativo)} (no sale de TM)</span> : '')}</td>
+                  <td className={`num fuerte ${m.saldo < 0 ? 'rojo' : ''}`}>{monto(m.saldo)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="ayuda">
+          En gris lo pendiente. El pago a cada Company Man (fecha y quién pagó) se carga en Facturación del personal; la fecha de cobro, en Certificaciones VMOS;
+          la transferencia a Aequoramarine, acá. Si Aequoramarine le paga a un Company Man desde el exterior, no sale de TM y se le transfiere junto con su parte.
+        </p>
+      </section>
     </>
   );
 }
