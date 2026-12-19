@@ -75,6 +75,7 @@ test('resultado TM: las 5 líneas cierran', async () => {
   assert.equal(total.grossupTM, 50);
   assert.equal(total.fee, 15);
   assert.equal(total.gastos, 0);
+  assert.equal(total.compras, 0);
   assert.equal(total.resultado, 85);
 });
 
@@ -94,4 +95,14 @@ test('caja: el Company Man que paga Aequora no sale de TM y se suma a la transfe
   const curva = curvaDiaria(mov, '2030-02-01');
   assert.equal(curva.at(-1).saldo, 800);
   assert.equal(curva.length, 10);
+});
+
+test('resultado TM: el recargo de lo que TM compra para Aequora es ingreso, no gasto', async () => {
+  const { resultadoTM } = await import('../src/lib/calculo/resultados.js');
+  const fila = { clave: 'a', desde: '2030-01-01', hasta: '2030-01-31', certificado: null, totales: { tarifados: 0, reembolsables: 0, fee: 0, total: 0 }, economia: { costos: [], personas: [] } };
+  const costos = [{ id: 'k', fecha: '2030-01-10', importe_usd: 100, pagado_por: 'tm', a_cargo_de: 'aequora', recargo_pct: 0.06 }];
+  const { total } = resultadoTM([fila], [], costos, [], null);
+  assert.equal(total.compras, 6);
+  assert.equal(total.gastos, 0);
+  assert.equal(total.resultado, 6);
 });

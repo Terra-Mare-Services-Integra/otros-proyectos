@@ -113,10 +113,11 @@ export default function Resumen({ ctx }) {
   const aDividir = `A definir en Distribución de ingresos (USD ${monto(res.tm.total.grossup)} a dividir)`;
   const TM = [
     ['ingresoTM', '1. Ingreso TM', 'Margen sobre la tarifa de Aequora por los días'],
-    ['fee', '2. Ingreso reembolsables', 'Fee del 15 % sobre los reembolsables'],
-    ['grossupTM', '3. Ingreso grossing up', sinDefinir ? aDividir : `${pct} % de lo que paga VMOS por los extranjeros`],
-    ['gastos', '4. Gastos', 'Costos internos de TM'],
-    ['resultado', '5. Resultado', 'Antes de IIBB, impuesto a débitos y créditos y estructura'],
+    ['fee', '2. Ingreso reembolsables', 'Fee del 15 % sobre los reembolsables de VMOS'],
+    ['compras', '3. Ingreso compras para Aequora', 'Recargo sobre lo que TM compra por cuenta de Aequora'],
+    ['grossupTM', '4. Ingreso grossing up', sinDefinir ? aDividir : `${pct} % de lo que paga VMOS por los extranjeros`],
+    ['gastos', '5. Gastos', 'Costos propios de TM'],
+    ['resultado', '6. Resultado', 'Antes de IIBB, impuesto a débitos y créditos y estructura'],
   ];
   const AQ = [
     ['tarifa', '1. Ingreso Aequoramarine', 'Tarifa de Aequora por los días'],

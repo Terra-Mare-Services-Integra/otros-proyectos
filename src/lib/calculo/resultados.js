@@ -1,7 +1,7 @@
 // Apertura de lo certificado por persona y concepto, y cuadros de resultados de Aequora y de TM.
 import { tarifaVigente } from './certificacion.js';
 import { round2, sumar } from './fechas.js';
-import { repartijas } from './repartija.js';
+import { aTrasladar, repartijas } from './repartija.js';
 
 export const CONCEPTO_NOMBRE = { offshore: 'Offshore', overlap: 'Overlap', mob_demob: 'Mob / Demob', standby: 'Standby' };
 const ORDEN = ['mob_demob', 'offshore', 'overlap', 'standby'];
@@ -87,12 +87,14 @@ export function resultadoTM(filas, tarifas, costos, reembolsables, pctGrossup) {
     const grossup = sumar(l, (y) => y.grossup);
     const fee = round2(Number(f.totales?.fee ?? 0));
     const hes = f.certificado?.hes_total != null ? round2(Number(f.certificado.hes_total) - Number(f.totales.total)) : 0;
-    const gastos = round2(margenDias + grossup + fee + hes - x.margenTM); // costos internos de TM netos de recuperos
+    // Lo que TM compra por cuenta de Aequora se le cobra con un recargo: ese % es ingreso de TM.
+    const compras = round2(sumar(x.costos.filter((c) => c.pagado_por === 'tm' && c.a_cargo_de === 'aequora'), (c) => aTrasladar(c) - Number(c.importe_usd)));
+    const gastos = round2(margenDias + grossup + fee + hes + compras - x.margenTM); // costos propios de TM
     const ingresoTM = round2(margenDias + hes);
     const grossupTM = round2(grossup * pct);
-    return { fila: f, ingresoTM, fee, grossup, grossupTM, gastos, resultado: round2(ingresoTM + fee + grossupTM - gastos) };
+    return { fila: f, ingresoTM, fee, compras, grossup, grossupTM, gastos, resultado: round2(ingresoTM + fee + compras + grossupTM - gastos) };
   });
-  const total = Object.fromEntries(['ingresoTM', 'fee', 'grossup', 'grossupTM', 'gastos', 'resultado'].map((k) => [k, sumar(columnas, (c) => c[k])]));
+  const total = Object.fromEntries(['ingresoTM', 'fee', 'compras', 'grossup', 'grossupTM', 'gastos', 'resultado'].map((k) => [k, sumar(columnas, (c) => c[k])]));
   return { columnas, total };
 }
 
