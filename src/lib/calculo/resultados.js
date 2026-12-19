@@ -71,3 +71,27 @@ export function cuadrosResultados(filas, tarifas, costos, reembolsables) {
   };
   return { lineas, aequora, tm };
 }
+
+/**
+ * Resultado de Terra Mare por certificado (y lo en curso), en 5 líneas para management:
+ * ingreso por los días (margen sobre la tarifa Aequora, con el ajuste de la HES), fee de reembolsables,
+ * su parte del grossing up (pct % de lo cobrado; null = a definir), gastos internos y resultado.
+ */
+export function resultadoTM(filas, tarifas, costos, reembolsables, pctGrossup) {
+  const r = repartijas(filas, costos ?? [], reembolsables ?? []);
+  const pct = pctGrossup == null ? 0 : Number(pctGrossup) / 100;
+  const columnas = r.map((x) => {
+    const f = x.fila;
+    const l = porPersonaConcepto([f], tarifas);
+    const margenDias = sumar(l, (y) => y.margenTM);
+    const grossup = sumar(l, (y) => y.grossup);
+    const fee = round2(Number(f.totales?.fee ?? 0));
+    const hes = f.certificado?.hes_total != null ? round2(Number(f.certificado.hes_total) - Number(f.totales.total)) : 0;
+    const gastos = round2(margenDias + grossup + fee + hes - x.margenTM); // costos internos de TM netos de recuperos
+    const ingresoTM = round2(margenDias + hes);
+    const grossupTM = round2(grossup * pct);
+    return { fila: f, ingresoTM, fee, grossup, grossupTM, gastos, resultado: round2(ingresoTM + fee + grossupTM - gastos) };
+  });
+  const total = Object.fromEntries(['ingresoTM', 'fee', 'grossup', 'grossupTM', 'gastos', 'resultado'].map((k) => [k, sumar(columnas, (c) => c[k])]));
+  return { columnas, total };
+}

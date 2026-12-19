@@ -1,142 +1,115 @@
 import { useMemo } from 'react';
-import { fecha, monto, nombreMes } from '../lib/formato.js';
+import { monto, nombreMes } from '../lib/formato.js';
 import { filasResumen } from '../lib/proyecto.js';
-import { ESTADO_NOMBRE } from '../lib/calculo/seguimiento.js';
-import { round2, sumar } from '../lib/calculo/fechas.js';
-import { repartijas } from '../lib/calculo/repartija.js';
+import { resultadoTM } from '../lib/calculo/resultados.js';
 
 const nombreFila = (f) => (f.certificado ? `Cert. N.º ${f.certificado.numero}` : 'En curso');
 const mayuscula = (t) => t.replace(/^./, (l) => l.toUpperCase());
 
-// Cuadro de resultados: [clave, etiqueta, estilo]. Ingresos − costos = resultado, repartido en Aequora, grossing up y TM.
-const RESULTADOS = [
-  ['titulo', 'Ingresos', 'titulo'],
-  ['tarifados', 'Días certificados (tarifados)'],
-  ['reembolsablesConFee', 'Reembolsables + fee'],
-  ['ajusteHes', 'Ajuste por la HES'],
-  ['facturado', 'Total facturado', 'fuerte'],
-  ['titulo', 'Costos', 'titulo'],
-  ['reembolsables', 'Reembolsables (costo)'],
-  ['pagoCM', 'Company Man (neto)'],
-  ['costosInternos', 'Costos internos'],
-  ['costos', 'Total costos', 'fuerte'],
-  ['resultado', 'Resultado a repartir', 'total'],
-  ['titulo', 'Reparto', 'titulo'],
-  ['resultadoAequora', 'Parte Aequora'],
-  ['retencion', 'Parte grossing up (retención exterior)', 'alerta'],
-  ['margenTMConRetencion', 'Parte Terra Mare', 'fuerte'],
-  ['pctTM', '% Terra Mare sobre lo facturado', 'pct'],
+// Estado de lo trabajado: cada certificado según su estado; el borrador y lo no certificado van "en curso".
+const ESTADOS_COBRO = [
+  ['curso', 'En curso', 'Días y gastos sin certificar o en borrador'],
+  ['aprobacion', 'Certificado, esperando aprobación', 'Presentado o con HES, sin facturar'],
+  ['facturado', 'Facturado', 'Facturado, sin cobrar'],
+  ['cobrado', 'Cobrado', ''],
 ];
-
-function valores(r) {
-  const tarifados = Number(r.fila.totales.tarifados);
-  const reembolsablesConFee = round2(Number(r.fila.totales.reembolsables) + Number(r.fila.totales.fee));
-  const costosInternos = round2(r.costosTM + r.costosAequora);
-  const costos = round2(r.reembolsables + r.pagoCM + costosInternos);
-  return {
-    ...r, tarifados, reembolsablesConFee, costosInternos, costos,
-    ajusteHes: round2(r.facturado - tarifados - reembolsablesConFee),
-    resultado: round2(r.facturado - costos),
-    pctTM: r.facturado ? r.margenTMConRetencion / r.facturado : null,
-  };
+function grupoDe(f) {
+  const e = f.certificado?.estado;
+  if (!f.certificado || e === 'borrador') return 'curso';
+  if (e === 'cobrado' || f.certificado.cobro_fecha) return 'cobrado';
+  if (e === 'facturado') return 'facturado';
+  return 'aprobacion';
 }
+const importeDe = (f) => Number(f.certificado?.hes_total ?? f.totales?.total ?? 0);
 
-function CuadroResultados({ ctx, filas }) {
-  const cols = useMemo(() => repartijas(filas, ctx.costos, ctx.reembolsables).map(valores).reverse(), [filas, ctx.costos, ctx.reembolsables]);
-  const total = useMemo(() => {
-    const t = {};
-    for (const [k] of RESULTADOS) t[k] = sumar(cols, (c) => c[k]);
-    t.pctTM = t.facturado ? t.margenTMConRetencion / t.facturado : null;
-    return t;
-  }, [cols]);
-  const celda = (k, v) => (k === 'pctTM' ? (v == null ? '—' : `${(v * 100).toFixed(1).replace('.', ',')} %`) : monto(v));
-  const visibles = RESULTADOS.filter(([k]) => k !== 'ajusteHes' || total.ajusteHes);
-
+function EstadoCobro({ filas }) {
+  const total = filas.reduce((a, f) => a + importeDe(f), 0);
+  const grupos = ESTADOS_COBRO.map(([k, n, ayuda]) => {
+    const v = filas.filter((f) => grupoDe(f) === k).reduce((a, f) => a + importeDe(f), 0);
+    return { k, n, ayuda, v, pct: total ? v / total : 0 };
+  });
   return (
     <section>
-      <h3>Cuadro de resultados</h3>
-      <div className="tabla-scroll">
-        <table className="tabla repartija">
-          <thead>
-            <tr>
-              <th />
-              {cols.map((c) => <th key={c.fila.clave} className="num">{nombreFila(c.fila)}<div className="ayuda">{mayuscula(nombreMes(c.fila.hasta))}</div></th>)}
-              <th className="num">Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visibles.map(([k, n, estilo], i) => (estilo === 'titulo'
-              ? <tr key={`t${i}`} className="titulo"><td colSpan={cols.length + 2}>{n}</td></tr>
-              : (
-                <tr key={k} className={estilo ?? ''}>
-                  <td>{n}</td>
-                  {cols.map((c) => <td key={c.fila.clave} className="num">{celda(k, c[k])}</td>)}
-                  <td className="num">{celda(k, total[k])}</td>
-                </tr>
-              )))}
-          </tbody>
-        </table>
+      <h3>Estado del proyecto (USD {monto(total)} sin IVA)</h3>
+      <div className="barra-estados">
+        {grupos.filter((g) => g.v > 0).map((g) => <div key={g.k} className={`seg-${g.k}`} style={{ flexGrow: g.v }} title={`${g.n}: ${monto(g.v)}`} />)}
       </div>
-      <p className="ayuda">
-        USD sin IVA, por certificado ("En curso" = estimado con lo cargado hasta hoy). Aequora cobra por día de cada Company Man (neto del CM + su margen) y TM le paga el neto
-        directo al Company Man; los reembolsables y el fee son de TM. Los costos internos se reparten según a quién le corresponden. El grossing up de los extranjeros va
-        aparte hasta definir quién lo absorbe. Antes de IIBB, impuesto a débitos y créditos y estructura.
-      </p>
+      <div className="kpis-tm">
+        {grupos.map((g) => (
+          <div key={g.k} className={`kpi-tm estado-${g.k}`}>
+            <div className="kpi-tm-nombre"><span className={`punto seg-${g.k}`} />{g.n}</div>
+            <div className="kpi-tm-valor">{monto(g.v)}</div>
+            <div className="ayuda">{Math.round(g.pct * 1000) / 10} %{g.ayuda ? ` · ${g.ayuda}` : ''}</div>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
 
+/** Resumen para management: el resultado de Terra Mare en 5 líneas, total y por certificado. */
 export default function Resumen({ ctx }) {
   const filas = useMemo(() => filasResumen(ctx, ctx.hoy), [ctx]);
-  const tot = (f) => sumar(filas, f);
+  const pct = ctx.proyecto.datos?.grossup_tm_pct;
+  const res = useMemo(
+    () => (ctx.parametros?.length ? resultadoTM(filas, ctx.tarifas, ctx.costos, ctx.reembolsables, pct) : null),
+    [filas, ctx.parametros, ctx.tarifas, ctx.costos, ctx.reembolsables, pct],
+  );
 
   if (!filas.length) return <div className="vacio">Todavía no hay días ni comprobantes cargados.</div>;
-  const errores = [...new Set(filas.flatMap((f) => [...(f.errores ?? []), ...(f.economia?.errores ?? [])]))];
+  if (!res) return <EstadoCobro filas={filas} />;
+
+  const sinDefinir = pct == null || pct === '';
+  const LINEAS = [
+    ['ingresoTM', '1. Ingreso TM', 'Margen sobre la tarifa de Aequora por los días'],
+    ['fee', '2. Ingreso reembolsables', 'Fee del 15 % sobre los reembolsables'],
+    ['grossupTM', '3. Ingreso grossing up', sinDefinir ? `A definir en Cashflow (USD ${monto(res.total.grossup)} a dividir)` : `${pct} % de lo que paga VMOS por los extranjeros`],
+    ['gastos', '4. Gastos', 'Costos internos de TM'],
+    ['resultado', '5. Resultado', 'Antes de IIBB, impuesto a débitos y créditos y estructura'],
+  ];
+  const cols = [...res.columnas].reverse();
+  const valor = (k, c) => (k === 'gastos' ? -c[k] || 0 : c[k]);
 
   return (
     <>
+      <EstadoCobro filas={filas} />
       <section>
-        <h3>Certificaciones</h3>
+        <h3>Resultado Terra Mare (USD, todo el proyecto)</h3>
+        <div className="kpis-tm">
+          {LINEAS.map(([k, n, ayuda]) => (
+            <div key={k} className={`kpi-tm ${k === 'resultado' ? 'kpi-resultado' : ''}`}>
+              <div className="kpi-tm-nombre">{n}</div>
+              <div className="kpi-tm-valor">{monto(valor(k, res.total))}</div>
+              <div className="ayuda">{ayuda}</div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <h3>Por mes</h3>
         <div className="tabla-scroll">
-          <table className="tabla">
+          <table className="tabla repartija">
             <thead>
               <tr>
-                <th>Certificado</th><th>Período</th><th>Estado</th>
-                <th className="num">Tarifados</th><th className="num">Reembolsables</th><th className="num">Fee</th><th className="num">Total certificado</th>
+                <th />
+                {cols.map((c) => <th key={c.fila.clave} className="num">{mayuscula(nombreMes(c.fila.hasta))}<div className="ayuda">{nombreFila(c.fila)}</div></th>)}
+                <th className="num">Total</th>
               </tr>
             </thead>
             <tbody>
-              {[...filas].reverse().map((f) => (
-                <tr key={f.clave} className={f.certificado ? '' : 'apagada'}>
-                  <td>{nombreFila(f)}<div className="ayuda">{mayuscula(nombreMes(f.hasta))}</div></td>
-                  <td>{fecha(f.desde)} al {fecha(f.hasta)}</td>
-                  <td>{f.certificado ? <span className={`chip estado-${f.certificado.estado}`}>{ESTADO_NOMBRE[f.certificado.estado]}</span> : <span className="chip alerta">A la fecha</span>}</td>
-                  <td className="num">{monto(f.totales.tarifados)}</td>
-                  <td className="num">{monto(f.totales.reembolsables)}</td>
-                  <td className="num">{monto(f.totales.fee)}</td>
-                  <td className="num fuerte">
-                    {monto(f.totales.total)}
-                    {f.certificado?.hes_total != null && Number(f.certificado.hes_total) !== Number(f.certificado.total) && (
-                      <div className="ayuda">HES {monto(f.certificado.hes_total)}</div>
-                    )}
-                  </td>
+              {LINEAS.map(([k, n]) => (
+                <tr key={k} className={k === 'resultado' ? 'total' : ''}>
+                  <td>{n}</td>
+                  {cols.map((c) => <td key={c.fila.clave} className="num">{monto(valor(k, c))}</td>)}
+                  <td className="num fuerte">{monto(valor(k, res.total))}</td>
                 </tr>
               ))}
-              <tr className="total">
-                <td colSpan={3}>Total</td>
-                <td className="num">{monto(tot((f) => f.totales.tarifados))}</td>
-                <td className="num">{monto(tot((f) => f.totales.reembolsables))}</td>
-                <td className="num">{monto(tot((f) => f.totales.fee))}</td>
-                <td className="num">{monto(tot((f) => f.totales.total))}</td>
-              </tr>
             </tbody>
           </table>
         </div>
-        <p className="ayuda">USD sin IVA. "En curso" = días y comprobantes cargados después del último certificado, hasta hoy.</p>
-        {errores.length > 0 && <ul className="alertas">{errores.map((e) => <li key={e} className="rojo">{e}</li>)}</ul>}
+        <p className="ayuda">USD sin IVA. "En curso" = lo cargado después del último certificado, hasta hoy. El detalle por persona y concepto está en Cashflow.</p>
       </section>
-
-      {ctx.parametros?.length > 0 && <CuadroResultados ctx={ctx} filas={filas} />}
     </>
   );
 }

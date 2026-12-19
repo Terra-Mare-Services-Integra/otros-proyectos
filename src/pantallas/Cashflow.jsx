@@ -57,8 +57,44 @@ function Cuadro({ titulo, filas }) {
   );
 }
 
+/** Decisión: qué parte del grossing up queda para TM (el resto es de Aequoramarine). Se guarda en el proyecto. */
+function DivisionGrossup({ ctx, total }) {
+  const pct = ctx.proyecto.datos?.grossup_tm_pct;
+  const definido = pct != null && pct !== '';
+  async function guardar(texto) {
+    const v = texto.trim() === '' ? null : aNumero(texto);
+    if (v != null && (v < 0 || v > 100)) { alert('Tiene que ser un porcentaje entre 0 y 100.'); return; }
+    if (v === (definido ? Number(pct) : null)) return;
+    try {
+      const r = await supabase.from('op_proyectos').update({ datos: { ...(ctx.proyecto.datos ?? {}), grossup_tm_pct: v } }).eq('id', ctx.proyecto.id);
+      if (r.error) throw r.error;
+      await ctx.recargar('proyecto');
+    } catch (e) {
+      alert(`No se pudo guardar: ${mensajeError(e)}`);
+    }
+  }
+  const tm = definido ? Math.round(total * Number(pct)) / 100 : null;
+  return (
+    <section>
+      <h3>División del grossing up</h3>
+      <div className="division-gu">
+        <div>A dividir<div className="kpi-tm-valor">USD {monto(total)}</div></div>
+        <label>Terra Mare %
+          <input key={String(pct)} className="celda num" style={{ width: 80 }} inputMode="decimal" defaultValue={definido ? String(pct).replace('.', ',') : ''} placeholder="a definir"
+            onBlur={(e) => guardar(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        </label>
+        <div>Terra Mare<div className="kpi-tm-valor">{definido ? monto(tm) : '—'}</div></div>
+        <div>Aequoramarine{definido && ` (${Math.round((100 - Number(pct)) * 100) / 100} %)`}<div className="kpi-tm-valor">{definido ? monto(Math.round((total - tm) * 100) / 100) : '—'}</div></div>
+      </div>
+    </section>
+  );
+}
+
 /** Cuadros de resultados de Aequora y TM. */
-function Resultados({ aequora: a, tm }) {
+function Resultados({ aequora: a, tm, pct }) {
+  const definido = pct != null && pct !== '';
+  const guTM = definido ? Math.round(tm.grossup * Number(pct)) / 100 : 0;
+  const guAq = definido ? Math.round((tm.grossup - guTM) * 100) / 100 : 0;
   return (
     <section>
       <h3>Resultados (USD, todo el proyecto)</h3>
@@ -70,17 +106,16 @@ function Resultados({ aequora: a, tm }) {
           a.ajustes ? ['± Costos y reembolsables entre empresas', a.ajustes] : null,
           ['A transferir a Aequora', a.aTransferir, 'subtotal'],
           a.gastosPropios ? ['− Gastos que pagó Aequora', -a.gastosPropios] : null,
-          ['Resultado Aequora', a.resultado, 'total'],
+          definido ? ['+ Parte del grossing up', guAq] : null,
+          ['Resultado Aequora', Math.round((a.resultado + guAq) * 100) / 100, 'total'],
         ]} />
         <Cuadro titulo="Terra Mare" filas={[
           ['Margen por los días (sin grossing up)', tm.margenDias],
           ['+ Fee de reembolsables', tm.fee],
           tm.hes ? ['± Ajuste por la HES', tm.hes] : null,
           tm.otros ? ['− Costos internos de TM (netos de recuperos)', tm.otros] : null,
-          ['Resultado TM', tm.resultado, 'total'],
-        ]} />
-        <Cuadro titulo="Grossing up" filas={[
-          ['Cobrado a VMOS por los extranjeros, a dividir', tm.grossup, 'total'],
+          definido ? ['+ Parte del grossing up', guTM] : null,
+          ['Resultado TM', Math.round((tm.resultado + guTM) * 100) / 100, 'total'],
         ]} />
       </div>
     </section>
@@ -139,7 +174,8 @@ export default function Cashflow({ ctx }) {
   return (
     <>
       <PorPersona lineas={res.lineas} />
-      <Resultados aequora={res.aequora} tm={res.tm} />
+      <DivisionGrossup ctx={ctx} total={res.tm.grossup} />
+      <Resultados aequora={res.aequora} tm={res.tm} pct={ctx.proyecto.datos?.grossup_tm_pct} />
       <section>
         <h3>Pagos a Company Man y Aequora</h3>
         {!pagables.length ? <div className="vacio">Se arman al guardar el primer certificado.</div> : (

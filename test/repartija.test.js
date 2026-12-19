@@ -60,3 +60,20 @@ test('reembolsable pagado por Aequora: se factura igual y TM se lo devuelve al c
   assert.equal(r.resultadoAequora, r0.resultadoAequora);
   assert.equal(r.margenTM, r0.margenTM);
 });
+
+test('resultado TM: las 5 líneas cierran', async () => {
+  const { resultadoTM } = await import('../src/lib/calculo/resultados.js');
+  const fila = {
+    clave: 'a', desde: '2030-01-01', hasta: '2030-01-31', certificado: null,
+    totales: { tarifados: 300, reembolsables: 100, fee: 15, total: 415 },
+    economia: { costos: [{ persona_id: 'x', persona: 'X', categoria: 'extranjero', tipo: 'offshore', concepto: 'offshore', desde: '2030-01-01', dias: 1, tarifa: 300, importe: 300, neto: 100, aequora: 80, retencion: 40 }], personas: [] },
+  };
+  const tarifas = [{ concepto: 'offshore', categoria: 'local', tarifa: 200, vigente_desde: '2030-01-01' }];
+  const { total } = resultadoTM([fila], tarifas, [], [], 50);
+  assert.equal(total.ingresoTM, 20);   // 200 − (100 + 80)
+  assert.equal(total.grossup, 100);    // 300 − 200
+  assert.equal(total.grossupTM, 50);
+  assert.equal(total.fee, 15);
+  assert.equal(total.gastos, 0);
+  assert.equal(total.resultado, 85);
+});
