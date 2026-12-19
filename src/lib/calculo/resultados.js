@@ -115,3 +115,17 @@ export function resultadoAequora(filas, tarifas, costos, reembolsables, pctGross
   const total = Object.fromEntries(['tarifa', 'cm', 'grossupAequora', 'gastos', 'resultado'].map((k) => [k, sumar(columnas, (c) => c[k])]));
   return { columnas, total };
 }
+
+/** Resultado total del proyecto por certificado: facturado − Company Man − reembolsables − gastos (TM + Aequora). */
+export function resultadoTotal(filas, costos, reembolsables) {
+  const r = repartijas(filas, costos ?? [], reembolsables ?? []);
+  const columnas = r.map((x) => {
+    const facturado = round2(x.facturado);
+    const cm = round2(x.pagoCM);
+    const reemb = round2(x.reembolsables);
+    const gastos = round2(x.costosTM + x.costosAequora);
+    return { fila: x.fila, facturado, cm, reemb, gastos, resultado: round2(facturado - cm - reemb - gastos) };
+  });
+  const total = Object.fromEntries(['facturado', 'cm', 'reemb', 'gastos', 'resultado'].map((k) => [k, sumar(columnas, (c) => c[k])]));
+  return { columnas, total };
+}

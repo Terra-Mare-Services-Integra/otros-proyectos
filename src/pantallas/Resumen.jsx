@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { monto, nombreMes } from '../lib/formato.js';
 import { filasResumen } from '../lib/proyecto.js';
-import { resultadoAequora, resultadoTM } from '../lib/calculo/resultados.js';
+import { resultadoAequora, resultadoTM, resultadoTotal } from '../lib/calculo/resultados.js';
 
 const nombreFila = (f) => (f.certificado ? `Cert. N.º ${f.certificado.numero}` : 'En curso');
 const mayuscula = (t) => t.replace(/^./, (l) => l.toUpperCase());
@@ -102,6 +102,7 @@ export default function Resumen({ ctx }) {
     return {
       tm: resultadoTM(filas, ctx.tarifas, ctx.costos, ctx.reembolsables, pct),
       aequora: resultadoAequora(filas, ctx.tarifas, ctx.costos, ctx.reembolsables, pct),
+      total: resultadoTotal(filas, ctx.costos, ctx.reembolsables),
     };
   }, [filas, ctx.parametros, ctx.tarifas, ctx.costos, ctx.reembolsables, pct]);
 
@@ -125,16 +126,25 @@ export default function Resumen({ ctx }) {
     ['resultado', '5. Resultado', 'Lo que gana Aequoramarine'],
   ];
 
+  const TOTAL = [
+    ['facturado', '1. Facturado VMOS', 'Días, reembolsables y fee (por la HES si la hay)'],
+    ['cm', '2. Company Man', 'Lo que cobran los Company Man'],
+    ['reemb', '3. Reembolsables', 'Costo de los reembolsables'],
+    ['gastos', '4. Gastos', 'Costos internos de TM y de Aequora'],
+    ['resultado', '5. Resultado', `Terra Mare ${monto(res.tm.total.resultado)} · Aequoramarine ${monto(res.aequora.total.resultado)}${sinDefinir ? ` · grossing up a dividir ${monto(res.tm.total.grossup)}` : ''}`],
+  ];
+
   return (
     <>
       <EstadoCobro filas={filas} />
       <div className="selector-vista">
         <button type="button" className={vista === 'tm' ? 'activa' : ''} onClick={() => setVista('tm')}>Terra Mare</button>
         <button type="button" className={vista === 'aequora' ? 'activa' : ''} onClick={() => setVista('aequora')}>Aequoramarine</button>
+        <button type="button" className={vista === 'total' ? 'activa' : ''} onClick={() => setVista('total')}>Total</button>
       </div>
-      {vista === 'tm'
-        ? <Slide titulo="Resultado Terra Mare" lineas={TM} res={res.tm} negativos={['gastos']} />
-        : <Slide titulo="Resultado Aequoramarine" lineas={AQ} res={res.aequora} negativos={['cm', 'gastos']} />}
+      {vista === 'tm' && <Slide titulo="Resultado Terra Mare" lineas={TM} res={res.tm} negativos={['gastos']} />}
+      {vista === 'aequora' && <Slide titulo="Resultado Aequoramarine" lineas={AQ} res={res.aequora} negativos={['cm', 'gastos']} />}
+      {vista === 'total' && <Slide titulo="Resultado del proyecto" lineas={TOTAL} res={res.total} negativos={['cm', 'reemb', 'gastos']} />}
       <p className="ayuda">USD sin IVA. "En curso" = lo cargado después del último certificado, hasta hoy. El detalle por persona y concepto está en Cashflow.</p>
     </>
   );
