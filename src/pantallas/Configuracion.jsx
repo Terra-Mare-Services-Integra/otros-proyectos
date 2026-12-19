@@ -326,10 +326,64 @@ function Tarifario({ ctx }) {
   );
 }
 
+const COLS_CM = [['neto_dia', 'Offshore'], ['cm_overlap', 'Overlap'], ['cm_mob_demob', 'Mob / Demob'], ['cm_standby', 'Standby']];
+
+/**
+ * Lo que cobra cada Company Man por día, en USD: una fila por persona, una columna por concepto.
+ * Edita la vigencia más reciente de cada persona (las anteriores quedan para los días ya trabajados).
+ */
+function TarifasCompanyMan({ ctx }) {
+  const actual = (persona) => (ctx.parametros ?? []).filter((x) => x.persona_id === persona.id).sort((x, y) => x.vigente_desde.localeCompare(y.vigente_desde)).at(-1) ?? null;
+  async function guardar(persona, k, texto) {
+    const fila = actual(persona);
+    const v = aNumero(texto);
+    const anterior = fila?.[k] == null ? null : Number(fila[k]);
+    if (v === anterior || (k === 'neto_dia' && v == null)) return;
+    try {
+      const r = fila
+        ? await supabase.from('op_parametros_pago').update({ [k]: v }).eq('id', fila.id)
+        : await supabase.from('op_parametros_pago').insert({ proyecto_id: ctx.proyecto.id, persona_id: persona.id, vigente_desde: ctx.proyecto.fecha_inicio ?? '2000-01-01', [k]: v });
+      if (r.error) throw r.error;
+      await ctx.recargar('parametros');
+    } catch (e) {
+      alert(`No se pudo guardar: ${mensajeError(e)}`);
+    }
+  }
+  return (
+    <section>
+      <h3>Tarifa Company Man (USD por día, costo interno)</h3>
+      <div className="tabla-scroll">
+        <table className="tabla tarifas-cm">
+          <thead><tr><th>Company Man</th>{COLS_CM.map(([k, n]) => <th key={k} className="num">{n}</th>)}</tr></thead>
+          <tbody>
+            {ctx.personal.map((p) => {
+              const f = actual(p);
+              return (
+                <tr key={p.id}>
+                  <td>{p.nombre}<div className="ayuda">{p.categoria === 'extranjero' ? 'Extranjero' : 'Local'}</div></td>
+                  {COLS_CM.map(([k]) => (
+                    <td key={k} className="num">
+                      <input
+                        key={`${f?.id}-${f?.[k]}`} className="celda num" inputMode="decimal" defaultValue={f?.[k] == null ? '' : String(Number(f[k])).replace('.', ',')}
+                        placeholder={k === 'neto_dia' ? '' : '= Offshore'} onBlur={(e) => guardar(p, k, e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="ayuda">Igual para local o extranjero. Vacío = se paga como el Offshore. Se guarda al salir de la celda. Los Company Man nuevos aparecen solos al darlos de alta en Personal.</p>
+    </section>
+  );
+}
+
 export default function Configuracion({ ctx }) {
   const pid = ctx.proyecto.id;
   const hoyIso = ctx.hoy;
-  const ordenPersona = new Map(ctx.personal.map((x, i) => [x.id, i]));
   return (
     <>
       <Tarifario ctx={ctx} />
@@ -375,28 +429,7 @@ export default function Configuracion({ ctx }) {
         <p className="ayuda">Para cambiar una tarifa desde una fecha, agregá una fila con el mismo tipo y categoría y la nueva "vigente desde": los días anteriores siguen con la tarifa vieja. Tarifa vacía = según ocurrencia (se carga en cada movimiento de standby).</p>
       </section>
 
-      <section>
-        <h3>Tarifa Company Man (costo interno, no va al cliente)</h3>
-        <TablaEditable
-          tabla="op_parametros_pago" alGuardar={() => ctx.recargar('parametros')} textoNueva="+ Nueva vigencia" borrable
-          filas={(ctx.parametros ?? []).filter((x) => x.persona_id).sort((x, y) => (ordenPersona.get(x.persona_id) ?? 0) - (ordenPersona.get(y.persona_id) ?? 0) || x.vigente_desde.localeCompare(y.vigente_desde))}
-          nueva={{ proyecto_id: pid, vigente_desde: hoyIso }}
-          columnas={[
-            { k: 'persona_id', nombre: 'Company Man', tipo: 'select', opciones: [['', 'Elegir…'], ...ctx.personal.map((x) => [x.id, x.nombre])], requerido: true },
-            { k: 'vigente_desde', nombre: 'Vigente desde', tipo: 'fecha', requerido: true },
-            { k: 'neto_dia', nombre: 'Offshore', tipo: 'numero', requerido: true },
-            { k: 'cm_overlap', nombre: 'Overlap', tipo: 'numero', placeholder: '= Offshore' },
-            { k: 'cm_mob_demob', nombre: 'Mob/Demob', tipo: 'numero', placeholder: '= Offshore' },
-            { k: 'cm_standby', nombre: 'Standby', tipo: 'numero', placeholder: '= Offshore' },
-            { k: 'notas', nombre: 'Notas', tipo: 'texto', ancho: 220 },
-          ]}
-        />
-        <p className="ayuda">
-          USD por día que cobra cada Company Man, sea local o extranjero. Al dar de alta un Company Man en Personal se le crean solas sus filas con la tarifa
-          de referencia; después se editan acá. Para cambiar una tarifa desde una fecha, agregá una nueva vigencia para esa persona (editar una fila cambia
-          también los días ya trabajados en su período). Un concepto vacío se paga igual que el Offshore.
-        </p>
-      </section>
+      <TarifasCompanyMan ctx={ctx} />
 
       <section>
         <h3>Aequora y gross-up</h3>

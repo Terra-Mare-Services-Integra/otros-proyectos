@@ -287,3 +287,6 @@ table.calendario td.res-cal.apagado{ color:#b4bcc8; }
 .tabla.calendario .dia-relleno{ background:transparent; border-color:transparent; }
 table.calendario th.res-cal, table.calendario td.res-cal{ width:56px; min-width:56px; padding:4px 4px; }
 .tabla.calendario{ width:max-content; }
+table.tarifas-cm{ width:auto; }
+table.tarifas-cm td:first-child{ min-width:220px; }
+table.tarifas-cm input.celda{ width:110px; }
