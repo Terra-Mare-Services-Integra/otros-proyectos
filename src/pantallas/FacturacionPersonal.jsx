@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { fecha, monto } from '../lib/formato.js';
-import { facturacionPersonal, parametrosVigentes } from '../lib/calculo/costos.js';
+import { facturacionPersonal, parametrosVigentes, tarifaCM } from '../lib/calculo/costos.js';
 import { CATEGORIAS } from '../lib/calculo/certificacion.js';
 import { round2 } from '../lib/calculo/fechas.js';
 
@@ -33,7 +33,7 @@ function unir(meses) {
     desde: meses.map((m) => m.desde).filter(Boolean).sort()[0],
     hasta: meses.map((m) => m.hasta).filter(Boolean).sort().at(-1),
     porTipo: porClave('porTipo'), importePorTipo: porClave('importePorTipo'), tarifaPorTipo: Object.assign({}, ...meses.map((m) => m.tarifaPorTipo)),
-    dias: suma('dias'), neto: suma('neto'), aFacturar: suma('aFacturar'), retencion: suma('retencion'), iva: suma('iva'), total: suma('total'),
+    dias: suma('dias'), neto: suma('neto'), aFacturar: suma('aFacturar'), grossup: suma('grossup'), iva: suma('iva'), total: suma('total'),
     enCurso: meses.some((m) => m.enCurso),
     diasProyectados: meses.reduce((a, m) => a + (m.enCurso ? m.diasProyectados : m.dias), 0),
     aFacturarProyectado: round2(meses.reduce((a, m) => a + (m.enCurso ? m.aFacturarProyectado : m.aFacturar), 0)),
@@ -48,8 +48,7 @@ function Recibo({ m, p, emisor, proyecto, tarifa }) {
   const local = p.categoria === 'local';
   const ri = p.condicion_fiscal === 'RI';
   const texto = detalle(m);
-  const haberes = round2(m.aFacturar + (ri ? m.iva : 0));
-  const deducciones = local ? 0 : m.retencion;
+  const total = round2(m.aFacturar + (ri ? m.iva : 0));
   return (
     <article className="recibo-sueldo">
       <header className="rs-cabecera">
@@ -68,33 +67,32 @@ function Recibo({ m, p, emisor, proyecto, tarifa }) {
         <div><dt>Días</dt><dd>{m.dias}</dd></div>
       </dl>
       <table className="rs-tabla">
-        <colgroup><col className="rs-c-concepto" /><col className="rs-c-num" /><col className="rs-c-num" /><col className="rs-c-num" /><col className="rs-c-num" /></colgroup>
-        <thead><tr><th>Concepto</th><th className="num">Cantidad</th><th className="num">Valor día</th><th className="num">Haberes</th><th className="num">Deducciones</th></tr></thead>
+        <colgroup><col className="rs-c-concepto" /><col className="rs-c-num" /><col className="rs-c-num" /><col className="rs-c-num" /></colgroup>
+        <thead><tr><th>Concepto</th><th className="num">Cantidad</th><th className="num">Valor día</th><th className="num">Importe</th></tr></thead>
         <tbody>
           {CONCEPTOS.map(([t, n]) => {
             const cant = m.porTipo[t] ?? 0;
             return (
               <tr key={t} className={cant ? '' : 'apagado'}>
-                <td>{n}</td><td className="num">{cant}</td><td className="num">{monto(tarifa(m, t, p.categoria))}</td>
-                <td className="num">{monto(m.importePorTipo[t] ?? 0)}</td><td className="num" />
+                <td>{n}</td><td className="num">{cant}</td><td className="num">{monto(tarifa(m, t))}</td>
+                <td className="num">{monto(m.importePorTipo[t] ?? 0)}</td>
               </tr>
             );
           })}
-          {ri && <tr><td>IVA 21 %</td><td /><td /><td className="num">{monto(m.iva)}</td><td /></tr>}
-          {!local && <tr><td>Retención impuesto a beneficiarios del exterior (la ingresa TM)</td><td /><td /><td /><td className="num">{monto(m.retencion)}</td></tr>}
+          {ri && <tr><td>IVA 21 %</td><td /><td /><td className="num">{monto(m.iva)}</td></tr>}
         </tbody>
         <tfoot>
-          <tr className="rs-subtotal"><td>Totales</td><td className="num">{m.dias}</td><td /><td className="num">{monto(haberes)}</td><td className="num">{deducciones ? monto(deducciones) : ''}</td></tr>
+          <tr className="rs-subtotal"><td>Totales</td><td className="num">{m.dias}</td><td /><td className="num">{monto(total)}</td></tr>
         </tfoot>
       </table>
       <div className="rs-pie">
-        <div className="rs-linea"><span>Factura a Terra Mare</span><strong>USD {monto(ri ? m.total : m.aFacturar)}</strong></div>
-        <div className="rs-neto"><span>Neto a cobrar</span><strong>USD {monto(round2(haberes - deducciones))}</strong></div>
+        <div className="rs-neto"><span>Factura a Terra Mare</span><strong>USD {monto(total)}</strong></div>
       </div>
       <div className="rs-concepto">
         <span><span className="ayuda">En concepto de:</span> {texto}</span>
         <button type="button" className="chico terciario" onClick={() => copiar(texto)}>Copiar</button>
       </div>
+      {!local && m.grossup > 0 && <p className="rs-costo-tm">Costo adicional para TM, fuera de esta factura: grossing up por la retención del exterior <strong>USD {monto(m.grossup)}</strong>.</p>}
       {m.enCurso && <p className="ayuda">Sigue a bordo: es a la fecha. Si sigue hasta fin de mes: {m.diasProyectados} días, USD {monto(m.aFacturarProyectado)}.</p>}
     </article>
   );
@@ -120,11 +118,10 @@ export default function FacturacionPersonal({ ctx }) {
   }, [filas, ctx.personal, ctx.proyecto.nombre]);
 
   // Tarifa por día de un concepto en un mes, aunque no se haya dado (para la fila fija).
-  const tarifa = (m, tipo, categoria) => {
+  const tarifa = (m, tipo) => {
     if (m.tarifaPorTipo[tipo] != null) return m.tarifaPorTipo[tipo];
     const par = parametrosVigentes(ctx.parametros, m.desde ?? ctx.hoy);
-    if (!par) return null;
-    return round2(Number(par.neto_dia) * (categoria === 'extranjero' ? 1 + Number(par.grossup_extranjero) : 1));
+    return par ? tarifaCM(par, tipo) : null;
   };
 
   if (!ctx.parametros?.length) return <div className="vacio">Faltan los parámetros de pago (Configuración).</div>;
@@ -137,8 +134,8 @@ export default function FacturacionPersonal({ ctx }) {
       </div>
       {errores.length > 0 && <ul className="alertas">{errores.map((e) => <li key={e} className="rojo">{e}</li>)}</ul>}
       <p className="ayuda">
-        USD por todo el período trabajado. Cada día de viaje o a bordo se paga a la tarifa diaria de los parámetros de pago, sin importar cómo se le certifique al cliente.
-        El extranjero factura con el gross-up y TM retiene la diferencia; el local Responsable Inscripto suma IVA; el monotributista factura el neto.
+        USD por todo el período trabajado. Cada día se paga a la tarifa del Company Man para ese concepto (Configuración → Parámetros de pago), igual para local y extranjero
+        y sin importar cómo se le certifique al cliente. El Responsable Inscripto suma IVA. El grossing up de los extranjeros es un costo de TM y no va en la factura.
       </p>
     </section>
   );

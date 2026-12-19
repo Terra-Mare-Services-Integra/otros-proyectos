@@ -24,10 +24,23 @@ test('parte por mes, gross-up del extranjero, IVA del RI y proyección del movim
   assert.equal(f('l', '2030-02').dias, 3);
   const x = f('x', '2030-02');
   assert.equal(x.dias, 5);
-  assert.equal(x.aFacturar, 750);
-  assert.equal(x.retencion, 250);
+  assert.equal(x.aFacturar, 500); // lo mismo que un local
+  assert.equal(x.grossup, 250);   // costo adicional para TM
   assert.equal(x.neto, 500);
   assert.equal(x.enCurso, true);
   assert.equal(x.diasProyectados, 19);
-  assert.equal(x.aFacturarProyectado, 2850);
+  assert.equal(x.aFacturarProyectado, 1900);
+});
+
+test('tarifa del Company Man y de Aequora por concepto', async () => {
+  const { tarifaCM, aequoraDia, costoLineas } = await import('../src/lib/calculo/costos.js');
+  const par = { vigente_desde: '2030-01-01', neto_dia: 100, cm_mob_demob: 70, grossup_extranjero: 0.5, aequora_dia_offshore: 180, aequora_dia_mob_demob: 130, aequora_offshore: 999 };
+  assert.equal(tarifaCM(par, 'offshore'), 100);
+  assert.equal(tarifaCM(par, 'demob'), 70);
+  assert.equal(tarifaCM(par, 'overlap'), 100); // sin dato: la de Offshore
+  assert.equal(aequoraDia(par, 'mob'), 130);
+  const { costos } = costoLineas([{ dias: 2, tipo: 'mob', categoria: 'extranjero', desde: '2030-01-05' }], [par]);
+  assert.equal(costos[0].neto, 140);
+  assert.equal(costos[0].retencion, 70);
+  assert.equal(costos[0].aequora, 120); // 2 × (130 − 70)
 });

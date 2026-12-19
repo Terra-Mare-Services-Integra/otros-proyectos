@@ -10,6 +10,17 @@ const aequoraPorTipo = (p, tipo) =>
     { offshore: p.aequora_offshore, overlap: p.aequora_overlap, mob: p.aequora_mob_demob, demob: p.aequora_mob_demob, standby: p.aequora_standby }[tipo] ?? 0,
   );
 
+const num = (v) => (v == null || v === '' ? null : Number(v));
+
+/** Lo que cobra el Company Man por día según el concepto (igual para local y extranjero). */
+export const tarifaCM = (p, tipo) =>
+  num({ offshore: p.neto_dia, overlap: p.cm_overlap, mob: p.cm_mob_demob, demob: p.cm_mob_demob, standby: p.cm_standby }[tipo]) ?? Number(p.neto_dia);
+
+/** Lo que cobra Aequora por día (total, incluye lo que TM le paga directo al Company Man). */
+export const aequoraDia = (p, tipo) =>
+  num({ offshore: p.aequora_dia_offshore, overlap: p.aequora_dia_overlap, mob: p.aequora_dia_mob_demob, demob: p.aequora_dia_mob_demob, standby: p.aequora_dia_standby }[tipo])
+  ?? round2(tarifaCM(p, tipo) + aequoraPorTipo(p, tipo));
+
 /**
  * Costo de cada línea certificada (se paga por el tipo de día real, no por cómo se certificó).
  * Local: factura días × neto. Extranjero: factura días × neto × (1 + gross-up) y TM retiene la diferencia.
@@ -23,9 +34,11 @@ export function costoLineas(lineas, parametros) {
       errores.push(`No hay parámetros de pago vigentes al ${l.desde}.`);
       return { ...l, neto: 0, aFacturar: 0, retencion: 0, aequora: 0 };
     }
-    const neto = round2(l.dias * Number(p.neto_dia));
-    const aFacturar = l.categoria === 'extranjero' ? round2(l.dias * Number(p.neto_dia) * (1 + Number(p.grossup_extranjero))) : neto;
-    return { ...l, neto, aFacturar, retencion: round2(aFacturar - neto), aequora: round2(l.dias * aequoraPorTipo(p, l.tipo)) };
+    const cm = tarifaCM(p, l.tipo);
+    const neto = round2(l.dias * cm);
+    // Costo para TM: el extranjero lleva además el grossing up de la retención del exterior.
+    const aFacturar = l.categoria === 'extranjero' ? round2(l.dias * cm * (1 + Number(p.grossup_extranjero))) : neto;
+    return { ...l, neto, aFacturar, retencion: round2(aFacturar - neto), aequora: round2(l.dias * (aequoraDia(p, l.tipo) - cm)) };
   });
   return { costos, errores };
 }
@@ -74,7 +87,8 @@ export function economia(cert, parametros, personal, ivaPct = IVA) {
 
 /**
  * Lo que cada Company Man le factura a TM, por mes calendario, desde los movimientos (no depende de certificar).
- * Cada día de viaje o a bordo se paga al neto diario; el extranjero factura con gross-up y TM retiene la diferencia.
+ * Cada día se paga a la tarifa del Company Man para ese concepto, igual para local y extranjero. `grossup` es el costo
+ * adicional para TM por la retención del exterior de los extranjeros (no va en la factura del Company Man).
  * Redondeo por tramo de movimiento dentro del mes, como la planilla. Los movimientos en curso cuentan hasta `tope`;
  * `proyectado` los estira hasta fin de ese mes (si la persona sigue a bordo).
  */
@@ -104,23 +118,25 @@ export function facturacionPersonal({ movimientos, personal, parametros, tope, i
       }
       const f = filas.get(clave);
       f.porTipo[m.tipo] = (f.porTipo[m.tipo] ?? 0) + diasReal;
-      f.importePorTipo[m.tipo] = round2((f.importePorTipo[m.tipo] ?? 0) + round2(diasReal * Number(par.neto_dia) * factor));
-      f.tarifaPorTipo[m.tipo] = round2(Number(par.neto_dia) * factor);
+      const cm = tarifaCM(par, m.tipo);
+      f.importePorTipo[m.tipo] = round2((f.importePorTipo[m.tipo] ?? 0) + round2(diasReal * cm));
+      f.tarifaPorTipo[m.tipo] = cm;
       if (diasReal > 0) {
         if (!f.desde || ini < f.desde) f.desde = ini;
         if (!f.hasta || real > f.hasta) f.hasta = real;
       }
       f.dias += diasReal;
-      f.neto = round2(f.neto + diasReal * Number(par.neto_dia));
-      f.aFacturar = round2(f.aFacturar + round2(diasReal * Number(par.neto_dia) * factor));
+      f.neto = round2(f.neto + round2(diasReal * cm));
+      f.aFacturar = f.neto;
+      f.grossup = round2((f.grossup ?? 0) + round2(diasReal * cm * factor) - round2(diasReal * cm));
       f.diasProyectados += diasProy;
-      f.aFacturarProyectado = round2(f.aFacturarProyectado + round2(diasProy * Number(par.neto_dia) * factor));
+      f.aFacturarProyectado = round2(f.aFacturarProyectado + round2(diasProy * cm));
       if (!m.hasta) f.enCurso = true;
     }
   }
   const lista = [...filas.values()].map((f) => {
     const ri = f.categoria === 'local' && f.condicion_fiscal === 'RI';
-    return { ...f, retencion: round2(f.aFacturar - f.neto), iva: ri ? round2(f.aFacturar * ivaPct) : 0, total: ri ? round2(f.aFacturar * (1 + ivaPct)) : f.aFacturar };
+    return { ...f, grossup: f.grossup ?? 0, iva: ri ? round2(f.aFacturar * ivaPct) : 0, total: ri ? round2(f.aFacturar * (1 + ivaPct)) : f.aFacturar };
   });
   return { filas: lista, errores: [...errores] };
 }
