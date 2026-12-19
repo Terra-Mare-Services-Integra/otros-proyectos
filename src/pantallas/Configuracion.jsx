@@ -354,10 +354,18 @@ function TarifasCompanyMan({ ctx }) {
       <h3>Tarifa Company Man (USD por día, costo interno)</h3>
       <div className="tabla-scroll">
         <table className="tabla tarifas-cm">
-          <thead><tr><th>Company Man</th>{COLS_CM.map(([k, n]) => <th key={k} className="num">{n}</th>)}</tr></thead>
+          <thead><tr><th>Company Man</th>{COLS_CM.map(([k, n]) => <th key={k} className="num">{n}</th>)}<th>Rige desde</th></tr></thead>
           <tbody>
             {ctx.personal.map((p) => {
               const f = actual(p);
+              const filas = (ctx.parametros ?? []).filter((x) => x.persona_id === p.id).sort((x, y) => x.vigente_desde.localeCompare(y.vigente_desde));
+              const anterior = filas.length > 1 ? filas.at(-2) : null;
+              // Valor que regía antes de la vigencia actual, si era distinto (los días anteriores se pagan a ese).
+              const antes = (k) => {
+                if (!anterior) return null;
+                const v = (x) => (x[k] == null ? Number(x.neto_dia) : Number(x[k]));
+                return v(anterior) !== v(f) ? v(anterior) : null;
+              };
               return (
                 <tr key={p.id}>
                   <td>{p.nombre}<div className="ayuda">{p.categoria === 'extranjero' ? 'Extranjero' : 'Local'}</div></td>
@@ -368,15 +376,17 @@ function TarifasCompanyMan({ ctx }) {
                         placeholder={k === 'neto_dia' ? '' : '= Offshore'} onBlur={(e) => guardar(p, k, e.target.value)}
                         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                       />
+                      {antes(k) != null && <div className="ayuda">antes: {monto(antes(k))}</div>}
                     </td>
                   ))}
+                  <td className="ayuda">{f ? fecha(f.vigente_desde) : '—'}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      <p className="ayuda">Igual para local o extranjero. Vacío = se paga como el Offshore. Se guarda al salir de la celda. Los Company Man nuevos aparecen solos al darlos de alta en Personal.</p>
+      <p className="ayuda">Igual para local o extranjero. Vacío = se paga como el Offshore. Se guarda al salir de la celda. Cada valor rige desde la fecha de la última columna; los días anteriores se pagan al valor de antes. Los Company Man nuevos aparecen solos al darlos de alta en Personal.</p>
     </section>
   );
 }
