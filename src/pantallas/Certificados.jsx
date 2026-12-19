@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
 import { fecha, monto, tc as fTc, mensajeError } from '../lib/formato.js';
 import { ESTADO_NOMBRE } from '../lib/calculo/seguimiento.js';
-import { certificar } from '../lib/calculo/certificacion.js';
+import { certificar, reembolsablesDelPeriodo } from '../lib/calculo/certificacion.js';
 import { menor, ultimoDiaDelMes } from '../lib/calculo/fechas.js';
 import { anterioresA, periodoEnCurso, proximoNumero } from '../lib/proyecto.js';
 import { cabeceraDelCertificado, itemsDelCertificado } from '../lib/documento.js';
@@ -17,15 +17,22 @@ function Certificar({ ctx, borrador, alAvisar }) {
   const sugerido = desde ? (borrador?.hasta ?? (desde <= ctx.hoy ? menor(ultimoDiaDelMes(desde), ctx.hoy) : ultimoDiaDelMes(desde))) : '';
   const [hasta, setHasta] = useState(sugerido);
   const [guardando, setGuardando] = useState(false);
+  // Comprobantes que se dejan para el certificado siguiente (siguen "sin certificar").
+  const [fuera, setFuera] = useState(() => new Set());
   const numero = borrador?.numero ?? proximoNumero(ctx.certificados);
 
+  const candidatos = useMemo(
+    () => (desde && hasta && hasta >= desde ? reembolsablesDelPeriodo(ctx.reembolsables, desde, hasta, borrador?.id ?? null) : []),
+    [ctx.reembolsables, desde, hasta, borrador?.id],
+  );
   const calculo = useMemo(() => {
     if (!desde || !hasta || hasta < desde) return null;
     return certificar({
-      movimientos: ctx.movimientos, personal: ctx.personal, tarifas: ctx.tarifas, reembolsables: ctx.reembolsables, feePct: ctx.proyecto.fee_pct,
+      movimientos: ctx.movimientos, personal: ctx.personal, tarifas: ctx.tarifas, reembolsables: ctx.reembolsables.filter((r) => !fuera.has(r.id)), feePct: ctx.proyecto.fee_pct,
       desde, hasta, anteriores: anterioresA(numero, cerrados, ctx.items), certificadoId: borrador?.id ?? null,
     });
-  }, [desde, hasta, numero, borrador?.id, cerrados, ctx.movimientos, ctx.personal, ctx.tarifas, ctx.reembolsables, ctx.proyecto.fee_pct, ctx.items]);
+  }, [desde, hasta, numero, borrador?.id, cerrados, ctx.movimientos, ctx.personal, ctx.tarifas, ctx.reembolsables, ctx.proyecto.fee_pct, ctx.items, fuera]);
+  const alternar = (id) => setFuera((f) => { const n = new Set(f); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   if (!desde) return null;
   const sinArchivo = calculo?.reembolsables.filter((r) => !r.archivo_ruta) ?? [];
@@ -81,6 +88,28 @@ function Certificar({ ctx, borrador, alAvisar }) {
               <tfoot><tr><td colSpan={5}>Total</td><td className="num">{monto(calculo.totales.total)}</td></tr></tfoot>
             </table>
           </div>
+          {candidatos.length > 0 && (
+            <details className="bloque" open={fuera.size > 0}>
+              <summary>Reembolsables de este certificado: {calculo.reembolsables.length} de {candidatos.length}{fuera.size > 0 && ` (${fuera.size} quedan para el siguiente)`}</summary>
+              <div className="tabla-scroll">
+                <table className="tabla">
+                  <thead><tr><th>Entra</th><th>Fecha</th><th>Proveedor</th><th>Concepto</th><th className="num">Neto USD</th></tr></thead>
+                  <tbody>
+                    {candidatos.map((r) => (
+                      <tr key={r.id} className={fuera.has(r.id) ? 'apagada' : ''}>
+                        <td><input type="checkbox" checked={!fuera.has(r.id)} onChange={() => alternar(r.id)} disabled={guardando} aria-label={`Incluir ${r.proveedor} ${r.numero}`} /></td>
+                        <td>{fecha(r.fecha)}{r.atrasado && <div className="ayuda">anterior al período</div>}</td>
+                        <td>{r.proveedor}<div className="ayuda mono">{r.tipo_comprobante} {r.numero}</div></td>
+                        <td>{r.concepto}</td>
+                        <td className="num">{monto(r.importe_usd)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="ayuda">Entran todos los comprobantes sin certificar con fecha hasta el cierre. Destildá los que quieras dejar para el certificado siguiente.</p>
+            </details>
+          )}
           <ul className="alertas">
             {calculo.errores.map((e) => <li key={e} className="rojo">{e}</li>)}
             {hasta > ctx.hoy && <li>El cierre es posterior a hoy: se certifican días que todavía no pasaron.</li>}

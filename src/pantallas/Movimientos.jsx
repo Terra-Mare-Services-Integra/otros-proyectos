@@ -20,6 +20,7 @@ export default function Movimientos({ ctx }) {
 
   return (
     <section>
+      <h3>Movimientos</h3>
       <div className="encabezado">
         <label>Persona
           <select value={persona} onChange={(e) => setPersona(e.target.value)}>

@@ -16,11 +16,10 @@ import FacturacionPersonal from './FacturacionPersonal.jsx';
 const PESTANAS = [
   ['resumen', 'Resumen'],
   ['calendario', 'Calendario'],
-  ['movimientos', 'Movimientos'],
   ['reembolsables', 'Reembolsables'],
   ['facturacion', 'Facturación del personal'],
   ['costos', 'Costos internos'],
-  ['cashflow', 'Repartija y cashflow'],
+  ['cashflow', 'Cashflow'],
   ['tc', 'Tipo de cambio'],
   ['certificados', 'Certificados'],
   ['config', 'Configuración'],
@@ -84,7 +83,8 @@ export default function Proyecto({ id, pestana, editor }) {
   if (!ctx) return <p className="aviso">Cargando…</p>;
 
   const visibles = PESTANAS.filter(([k]) => !['config', 'costos', 'cashflow', 'facturacion'].includes(k) || editor);
-  const actual = visibles.some(([k]) => k === pestana) ? pestana : 'resumen';
+  const pedida = pestana === 'movimientos' ? 'calendario' : pestana;
+  const actual = visibles.some(([k]) => k === pedida) ? pedida : 'resumen';
   return (
     <>
       <a className="volver" href="#/">← Proyectos</a>
@@ -108,8 +108,7 @@ export default function Proyecto({ id, pestana, editor }) {
         ))}
       </nav>
       {actual === 'resumen' && <Resumen ctx={ctx} />}
-      {actual === 'calendario' && <Calendario ctx={ctx} />}
-      {actual === 'movimientos' && <Movimientos ctx={ctx} />}
+      {actual === 'calendario' && <><Calendario ctx={ctx} /><Movimientos ctx={ctx} /></>}
       {actual === 'reembolsables' && <Reembolsables ctx={ctx} />}
       {actual === 'tc' && <TipoCambio ctx={ctx} />}
       {actual === 'certificados' && <Certificados ctx={ctx} />}

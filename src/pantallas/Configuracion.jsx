@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
-import { aNumero, mensajeError } from '../lib/formato.js';
+import { aNumero, fecha, mensajeError, monto } from '../lib/formato.js';
+import { tarifaVigente } from '../lib/calculo/certificacion.js';
+import { parametrosVigentes } from '../lib/calculo/costos.js';
+import { round2 } from '../lib/calculo/fechas.js';
 import { rutaArchivo, subir, urlFirmada, borrarArchivo } from '../lib/archivos.js';
 import TablaEditable from '../componentes/TablaEditable.jsx';
 import { abrir } from '../lib/archivos.js';
@@ -263,11 +266,65 @@ function Xubio({ ctx }) {
   );
 }
 
+const MARGEN_AEQUORA = { offshore: 'aequora_offshore', overlap: 'aequora_overlap', mob_demob: 'aequora_mob_demob', standby: 'aequora_standby' };
+
+/** Tarifario por día vigente a hoy: lo que paga el cliente y cómo se reparte (Company Man, Aequora, grossing up, TM). */
+function Tarifario({ ctx }) {
+  const par = parametrosVigentes(ctx.parametros, ctx.hoy);
+  const filas = CONCEPTOS.flatMap(([c, nc]) => CATEGORIAS.map(([cat, ncat]) => {
+    const t = tarifaVigente(ctx.tarifas, c, cat, ctx.hoy);
+    if (!t) return null;
+    const cliente = t.tarifa == null ? null : Number(t.tarifa);
+    if (!par) return { clave: `${c}|${cat}`, nc, ncat, cliente };
+    const neto = Number(par.neto_dia);
+    const grossup = cat === 'extranjero' ? round2(neto * Number(par.grossup_extranjero)) : 0;
+    const margenAequora = Number(par[MARGEN_AEQUORA[c]] ?? 0);
+    const aequora = round2(neto + margenAequora);
+    return { clave: `${c}|${cat}`, nc, ncat, cliente, neto, grossup, cmFactura: round2(neto + grossup), margenAequora, aequora, tm: cliente == null ? null : round2(cliente - aequora - grossup) };
+  })).filter(Boolean);
+
+  return (
+    <section>
+      <h3>Tarifario por día (USD sin IVA, vigente al {fecha(ctx.hoy)})</h3>
+      <div className="tabla-scroll">
+        <table className="tabla">
+          <thead>
+            <tr>
+              <th>Concepto</th><th>Categoría</th>
+              <th className="num">Cobra al cliente</th>
+              <th className="num">Company Man factura a TM</th><th className="num">Neto que cobra el CM</th>
+              <th className="num">Aequora por día</th><th className="num">Margen Aequora</th>
+              <th className="num">Grossing up</th><th className="num">Queda para TM</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map((f) => (
+              <tr key={f.clave}>
+                <td>{f.nc}</td><td>{f.ncat}</td>
+                <td className="num fuerte">{f.cliente == null ? 'según ocurrencia' : monto(f.cliente)}</td>
+                <td className="num">{monto(f.cmFactura)}</td><td className="num">{monto(f.neto)}</td>
+                <td className="num">{monto(f.aequora)}</td><td className="num">{monto(f.margenAequora)}</td>
+                <td className="num">{f.grossup ? monto(f.grossup) : '—'}</td>
+                <td className="num fuerte">{monto(f.tm)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="ayuda">
+        Se arma con las dos tablas de abajo. Aequora por día = neto del Company Man + margen Aequora: TM le paga el neto directo al Company Man y a Aequora el margen.
+        Queda para TM = cliente − Aequora por día − grossing up (los reembolsables y su fee van aparte). Mob y Demob se pagan igual.
+      </p>
+    </section>
+  );
+}
+
 export default function Configuracion({ ctx }) {
   const pid = ctx.proyecto.id;
   const hoyIso = ctx.hoy;
   return (
     <>
+      <Tarifario ctx={ctx} />
       <DatosProyecto key={ctx.proyecto.updated_at} ctx={ctx} />
       <Firma ctx={ctx} />
       <LogoCliente ctx={ctx} />
@@ -319,14 +376,14 @@ export default function Configuracion({ ctx }) {
             { k: 'vigente_desde', nombre: 'Vigente desde', tipo: 'fecha', requerido: true },
             { k: 'neto_dia', nombre: 'Neto CM USD/día', tipo: 'numero', requerido: true },
             { k: 'grossup_extranjero', nombre: 'Gross-up extranjero', tipo: 'numero', placeholder: '0,417599' },
-            { k: 'aequora_offshore', nombre: 'Aequora Offshore', tipo: 'numero' },
-            { k: 'aequora_overlap', nombre: 'Aequora Overlap', tipo: 'numero' },
-            { k: 'aequora_mob_demob', nombre: 'Aequora Mob/Demob', tipo: 'numero' },
-            { k: 'aequora_standby', nombre: 'Aequora Standby', tipo: 'numero' },
+            { k: 'aequora_offshore', nombre: 'Margen Aequora Offshore', tipo: 'numero' },
+            { k: 'aequora_overlap', nombre: 'Margen Aequora Overlap', tipo: 'numero' },
+            { k: 'aequora_mob_demob', nombre: 'Margen Aequora Mob/Demob', tipo: 'numero' },
+            { k: 'aequora_standby', nombre: 'Margen Aequora Standby', tipo: 'numero' },
             { k: 'notas', nombre: 'Notas', tipo: 'texto', ancho: 220 },
           ]}
         />
-        <p className="ayuda">El gross-up va como fracción (0,417599 = 41,7599 %): el extranjero factura neto × (1 + gross-up) y TM retiene la diferencia.</p>
+        <p className="ayuda">Margen Aequora = lo que Aequora cobra por día por encima del neto del Company Man. El gross-up va como fracción (0,417599 = 41,7599 %): el extranjero factura neto × (1 + gross-up) y TM retiene la diferencia.</p>
       </section>
     </>
   );

@@ -2,26 +2,7 @@ import { useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
 import { aNumero, fecha, mensajeError, monto } from '../lib/formato.js';
 import { filasResumen } from '../lib/proyecto.js';
-import { cashflow, repartijas } from '../lib/calculo/repartija.js';
-
-const nombreFila = (f) => (f.certificado ? `Cert. N.º ${f.certificado.numero}` : 'En curso');
-
-// Renglones de la repartija: [clave, etiqueta, signo para leerla como cuenta, estilo].
-const RENGLONES = [
-  ['facturado', 'Facturado al cliente (HES)', '', 'fuerte'],
-  ['reembolsables', 'Reembolsables (costo, pasan al cliente)', '−'],
-  ['aequoraBruto', 'Aequora por día (neto del CM + margen Aequora)', '', 'grupo'],
-  ['pagoCM', 'TM paga el neto a los Company Man por cuenta de Aequora', '−'],
-  ['cargoAequora', 'Costos de Aequora que pagó TM', '−'],
-  ['aFavorAequora', 'Costos de TM que pagó Aequora', '+'],
-  ['aPagarAequora', 'A transferir a Aequora', '=', 'fuerte'],
-  ['costosAequora', 'Costos que pagó Aequora', '−'],
-  ['resultadoAequora', 'Resultado Aequora', '=', 'total'],
-  ['costosTM', 'Costos que pagó TM', '−', 'grupo'],
-  ['margenTM', 'Margen TM (sin grossing up)', '=', 'total'],
-  ['retencion', 'Grossing up extranjeros (retención exterior)', '−', 'alerta'],
-  ['margenTMConRetencion', 'Margen TM si se paga el grossing up', '=', 'total'],
-];
+import { cashflow } from '../lib/calculo/repartija.js';
 
 function Pago({ ctx, m }) {
   const p = m.pago;
@@ -60,45 +41,18 @@ function Pago({ ctx, m }) {
   );
 }
 
-/** Repartija Terra Mare / Aequora por certificado y cashflow interno. Solo para quien edita. */
+/** Pagos a Company Man y Aequora, y cashflow interno de TM. Solo para quien edita (la repartija está en Resumen). */
 export default function Cashflow({ ctx }) {
   const filas = useMemo(() => filasResumen(ctx, ctx.hoy), [ctx]);
-  const reps = useMemo(() => repartijas(filas, ctx.costos).reverse(), [filas, ctx.costos]);
   const movs = useMemo(() => cashflow({ filas, costos: ctx.costos, reembolsables: ctx.reembolsables, pagos: ctx.pagos, cliente: ctx.proyecto.cliente || 'del cliente' }), [filas, ctx.costos, ctx.reembolsables, ctx.pagos, ctx.proyecto.cliente]);
   const pagables = movs.filter((m) => m.certificado && ['persona', 'retencion', 'aequora'].includes(m.tipo))
     .sort((a, b) => b.certificado.numero - a.certificado.numero);
-  const errores = [...new Set(filas.flatMap((f) => f.economia?.errores ?? []))];
 
   if (!ctx.parametros) return <div className="vacio">Faltan los parámetros de pago (Configuración).</div>;
   if (!filas.length) return <div className="vacio">Todavía no hay días ni comprobantes cargados.</div>;
 
   return (
     <>
-      <section>
-        <h3>Repartija Terra Mare / Aequora</h3>
-        <div className="tabla-scroll">
-          <table className="tabla repartija">
-            <thead>
-              <tr><th />{reps.map((r) => <th key={r.fila.clave} className="num">{nombreFila(r.fila)}<div className="ayuda">{fecha(r.fila.desde)} al {fecha(r.fila.hasta)}</div></th>)}<th className="num">Total</th></tr>
-            </thead>
-            <tbody>
-              {RENGLONES.map(([k, n, signo, estilo]) => (
-                <tr key={k} className={estilo ?? ''}>
-                  <td><span className="signo">{signo}</span>{n}</td>
-                  {reps.map((r) => <td key={r.fila.clave} className="num">{monto(r[k])}</td>)}
-                  <td className="num">{monto(reps.reduce((a, r) => a + Number(r[k] ?? 0), 0))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="ayuda">
-          USD sin IVA. Aequora cobra por día de cada Company Man (neto del CM + su margen según los parámetros de pago); TM le paga el neto directo al Company Man y a Aequora le transfiere la diferencia.
-          Los reembolsables y el fee son de TM. El grossing up de los extranjeros va aparte hasta definir quién lo absorbe. "En curso" es una estimación con lo cargado hasta hoy.
-        </p>
-        {errores.length > 0 && <ul className="alertas">{errores.map((e) => <li key={e} className="rojo">{e}</li>)}</ul>}
-      </section>
-
       <section>
         <h3>Pagos a Company Man y Aequora</h3>
         {!pagables.length ? <div className="vacio">Se arman al guardar el primer certificado.</div> : (
