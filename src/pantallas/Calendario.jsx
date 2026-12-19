@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { DIAS_SEMANA, fecha, nombreMes } from '../lib/formato.js';
 import { filasCalendario, TIPO_NOMBRE } from '../lib/calculo/dias.js';
-import { diaSemana, ultimoDiaDelMes } from '../lib/calculo/fechas.js';
+import { diaSemana, sumarDias, ultimoDiaDelMes } from '../lib/calculo/fechas.js';
 import FormMovimiento from '../componentes/FormMovimiento.jsx';
 
 const LEYENDA = [
@@ -20,37 +20,30 @@ const mesSiguiente = (iso, n) => {
   return d.toISOString().slice(0, 10);
 };
 
-export default function Calendario({ ctx }) {
-  const [mes, setMes] = useState(() => primeroDelMes(ctx.hoy));
-  const [editando, setEditando] = useState(null);
+/** Un mes: la grilla de días por persona. */
+function Mes({ ctx, mes, personal, actual, editando, setEditando }) {
   const hasta = ultimoDiaDelMes(mes);
-  const personal = useMemo(() => ctx.personal.filter((p) => p.activo !== false || ctx.movimientos.some((m) => m.persona_id === p.id)), [ctx.personal, ctx.movimientos]);
-  const filas = useMemo(
-    () => filasCalendario({ movimientos: ctx.movimientos, personal, desde: mes, hasta, tope: ctx.hoy }),
-    [ctx.movimientos, personal, mes, hasta, ctx.hoy],
-  );
-  const dias = filas[0]?.celdas.map((c) => c.fecha) ?? [];
+  const filas = useMemo(() => {
+    const todas = filasCalendario({ movimientos: ctx.movimientos, personal, desde: mes, hasta, tope: ctx.hoy });
+    // En meses pasados solo quien tuvo días; en el mes en curso, todo el personal activo (para poder cargar).
+    return todas.filter((f) => f.dias > 0 || f.sinCertificar > 0 || f.celdas.some((c) => c.movimiento) || (actual && f.persona.activo !== false));
+  }, [ctx.movimientos, personal, mes, hasta, ctx.hoy, actual]);
+  const dias = useMemo(() => {
+    const r = [];
+    for (let d = mes; d <= hasta; d = sumarDias(d, 1)) r.push(d);
+    return r;
+  }, [mes, hasta]);
+  const total = filas.reduce((a, f) => a + f.dias, 0);
 
   function clic(persona, celda) {
-    if (celda.movimiento) setEditando({ ...celda.movimiento });
-    else if (ctx.editor) setEditando({ persona_id: persona.id, desde: celda.fecha, hasta: celda.fecha, tipo: 'offshore' });
+    if (celda.movimiento) setEditando({ mes, mov: { ...celda.movimiento } });
+    else if (ctx.editor) setEditando({ mes, mov: { persona_id: persona.id, desde: celda.fecha, hasta: celda.fecha, tipo: 'offshore' } });
   }
 
   return (
-    <section>
-      <div className="encabezado">
-        <div className="fila">
-          <button className="secundario chico" onClick={() => setMes(mesSiguiente(mes, -1))} aria-label="Mes anterior">←</button>
-          <h2 className="titulo-mes">{nombreMes(mes)}</h2>
-          <button className="secundario chico" onClick={() => setMes(mesSiguiente(mes, 1))} aria-label="Mes siguiente">→</button>
-          {mes !== primeroDelMes(ctx.hoy) && <button className="terciario chico" onClick={() => setMes(primeroDelMes(ctx.hoy))}>Hoy</button>}
-        </div>
-        <ul className="leyenda-cal">
-          {LEYENDA.map(([t, l, n]) => <li key={t}><span className={`dia t-${t}`}>{l}</span>{n}</li>)}
-        </ul>
-      </div>
-
-      {!personal.length ? <div className="vacio">Cargá el personal del proyecto en Configuración.</div> : (
+    <div className="mes-cal">
+      <h2 className="titulo-mes">{nombreMes(mes)} <span className="ayuda">{total} días</span></h2>
+      {!filas.length ? <div className="vacio">Sin movimientos este mes.</div> : (
         <div className="tabla-scroll">
           <table className="tabla calendario">
             <thead>
@@ -83,8 +76,35 @@ export default function Calendario({ ctx }) {
           </table>
         </div>
       )}
+      {editando?.mes === mes && <FormMovimiento key={editando.mov.id ?? `${editando.mov.persona_id}-${editando.mov.desde}`} ctx={ctx} inicial={editando.mov} alCerrar={() => setEditando(null)} />}
+    </div>
+  );
+}
+
+export default function Calendario({ ctx }) {
+  const [editando, setEditando] = useState(null);
+  const personal = useMemo(() => ctx.personal.filter((p) => p.activo !== false || ctx.movimientos.some((m) => m.persona_id === p.id)), [ctx.personal, ctx.movimientos]);
+  // Todos los meses con movimientos hasta el mes en curso, el más reciente arriba.
+  const meses = useMemo(() => {
+    const actual = primeroDelMes(ctx.hoy);
+    const inicios = ctx.movimientos.map((m) => primeroDelMes(m.desde));
+    const primero = inicios.length ? inicios.reduce((a, b) => (b < a ? b : a)) : actual;
+    const ultimo = inicios.reduce((a, b) => (b > a ? b : a), actual);
+    const r = [];
+    for (let m = ultimo; m >= primero; m = mesSiguiente(m, -1)) r.push(m);
+    return r;
+  }, [ctx.movimientos, ctx.hoy]);
+
+  return (
+    <section>
+      <div className="encabezado">
+        <ul className="leyenda-cal">
+          {LEYENDA.map(([t, l, n]) => <li key={t}><span className={`dia t-${t}`}>{l}</span>{n}</li>)}
+        </ul>
+      </div>
       <p className="ayuda">Clic en un día para ver o editar su movimiento{ctx.editor ? ', o para crear uno en un día vacío' : ''}. Los movimientos en curso se pintan hasta hoy.</p>
-      {editando && <FormMovimiento key={editando.id ?? `${editando.persona_id}-${editando.desde}`} ctx={ctx} inicial={editando} alCerrar={() => setEditando(null)} />}
+      {!personal.length ? <div className="vacio">Cargá el personal del proyecto en Configuración.</div>
+        : meses.map((m) => <Mes key={m} ctx={ctx} mes={m} personal={personal} actual={m === primeroDelMes(ctx.hoy)} editando={editando} setEditando={setEditando} />)}
     </section>
   );
 }

@@ -229,3 +229,5 @@ div.acciones{ display:flex; gap:6px; flex-wrap:nowrap; align-items:center; }
 .copiable{ display:grid; grid-template-columns:130px 1fr auto; gap:8px; align-items:start; font-size:13px; border-bottom:1px solid var(--border-subtle); padding:4px 0; }
 .copiable pre{ margin:0; white-space:pre-wrap; font-family:inherit; }
 tr.elegido td{ background:var(--tm-blue-050); }
+.mes-cal{ margin:18px 0 28px; }
+.mes-cal .titulo-mes{ display:flex; align-items:baseline; gap:12px; margin:0 0 8px; }
