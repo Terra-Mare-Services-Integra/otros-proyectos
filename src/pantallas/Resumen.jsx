@@ -42,7 +42,7 @@ function valores(r) {
 }
 
 function CuadroResultados({ ctx, filas }) {
-  const cols = useMemo(() => repartijas(filas, ctx.costos).map(valores).reverse(), [filas, ctx.costos]);
+  const cols = useMemo(() => repartijas(filas, ctx.costos, ctx.reembolsables).map(valores).reverse(), [filas, ctx.costos, ctx.reembolsables]);
   const total = useMemo(() => {
     const t = {};
     for (const [k] of RESULTADOS) t[k] = sumar(cols, (c) => c[k]);

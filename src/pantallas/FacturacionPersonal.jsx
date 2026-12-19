@@ -1,15 +1,46 @@
 import { useMemo } from 'react';
-import { monto, nombreMes } from '../lib/formato.js';
-import { facturacionPersonal } from '../lib/calculo/costos.js';
-// Columnas de días: Mob y Demob van juntas (viajando).
-const COLUMNAS = [['V', 'Mob / Demob (viajando)', ['mob', 'demob']], ['E', 'Offshore', ['offshore']], ['R', 'Overlap', ['overlap']], ['S', 'Standby', ['standby']]];
-const diasDe = (porTipo, tipos) => tipos.reduce((a, t) => a + (porTipo[t] ?? 0), 0);
+import { fecha, monto, nombreMes } from '../lib/formato.js';
+import { facturacionPersonal, parametrosVigentes } from '../lib/calculo/costos.js';
 import { CATEGORIAS } from '../lib/calculo/certificacion.js';
-import { sumar } from '../lib/calculo/fechas.js';
+import { round2 } from '../lib/calculo/fechas.js';
 
 const CONDICION = { RI: 'Responsable Inscripto', monotributo: 'Monotributo', exterior: 'Del exterior' };
 
-/** Cuánto le tiene que facturar cada Company Man a Terra Mare, mes por mes. Solo para quien edita. */
+// Filas fijas del recibo, siempre en el mismo lugar aunque el concepto no se haya dado en el mes.
+const CONCEPTOS = [
+  ['mob', 'Mob (viaje de ida)'],
+  ['offshore', 'Embarque (Offshore)'],
+  ['overlap', 'Solapamiento (Overlap)'],
+  ['demob', 'Demob (viaje de vuelta)'],
+  ['standby', 'Standby / Delay'],
+];
+
+const mayuscula = (t) => t.replace(/^./, (l) => l.toUpperCase());
+const detalle = (m) => `Servicio de Company Man – ${m.nombreProyecto} – del ${fecha(m.desde)} al ${fecha(m.hasta)} (${m.dias} día${m.dias === 1 ? '' : 's'})`;
+
+async function copiar(t) {
+  try { await navigator.clipboard.writeText(t); } catch { window.prompt('Copiá el texto:', t); }
+}
+
+/** Recibo de un mes: lo que el Company Man tiene que facturarle a TM. */
+function Recibo({ m, ri, local }) {
+  const texto = detalle(m);
+  return (
+    <div className="recibo">
+      <div className="recibo-mes">{mayuscula(nombreMes(`${m.mes}-01`))}</div>
+      <div className="recibo-concepto">En concepto de: {texto}</div>
+      <dl>
+        <dt>A facturar a TM</dt><dd className="fuerte">USD {monto(m.aFacturar)}</dd>
+        {!local && <><dt>Retención exterior</dt><dd>USD {monto(m.retencion)}</dd><dt>Neto que cobra</dt><dd>USD {monto(m.neto)}</dd></>}
+        {ri && <><dt>IVA</dt><dd>USD {monto(m.iva)}</dd><dt>Total factura</dt><dd className="fuerte">USD {monto(m.total)}</dd></>}
+      </dl>
+      {m.enCurso && <p className="ayuda">A la fecha. Si sigue a bordo hasta fin de mes: {m.diasProyectados} días, USD {monto(m.aFacturarProyectado)}.</p>}
+      <button type="button" className="chico terciario" onClick={() => copiar(texto)}>Copiar concepto</button>
+    </div>
+  );
+}
+
+/** Cuánto le tiene que facturar cada Company Man a Terra Mare: un recibo por mes, conceptos en filas fijas. Solo para quien edita. */
 export default function FacturacionPersonal({ ctx }) {
   const { filas, errores } = useMemo(
     () => facturacionPersonal({ movimientos: ctx.movimientos, personal: ctx.personal, parametros: ctx.parametros, tope: ctx.hoy, ivaPct: Number(ctx.proyecto.datos?.iva_pct ?? 0.21) }),
@@ -20,12 +51,21 @@ export default function FacturacionPersonal({ ctx }) {
     const g = new Map();
     for (const f of filas) {
       if (!g.has(f.persona_id)) g.set(f.persona_id, { ...f, meses: [] });
-      g.get(f.persona_id).meses.push(f);
+      g.get(f.persona_id).meses.push({ ...f, nombreProyecto: ctx.proyecto.nombre });
     }
     return [...g.values()]
-      .map((p) => ({ ...p, meses: p.meses.sort((a, b) => b.mes.localeCompare(a.mes)) }))
+      .map((p) => ({ ...p, meses: p.meses.filter((m) => m.dias > 0).sort((a, b) => b.mes.localeCompare(a.mes)) }))
+      .filter((p) => p.meses.length)
       .sort((a, b) => Number(b.meses.some((m) => m.enCurso)) - Number(a.meses.some((m) => m.enCurso)) || (orden.get(a.persona_id) ?? 0) - (orden.get(b.persona_id) ?? 0));
-  }, [filas, ctx.personal]);
+  }, [filas, ctx.personal, ctx.proyecto.nombre]);
+
+  // Tarifa por día de un concepto en un mes, aunque no se haya dado (para la fila fija).
+  const tarifa = (m, tipo, categoria) => {
+    if (m.tarifaPorTipo[tipo] != null) return m.tarifaPorTipo[tipo];
+    const par = parametrosVigentes(ctx.parametros, `${m.mes}-01`);
+    if (!par) return null;
+    return round2(Number(par.neto_dia) * (categoria === 'extranjero' ? 1 + Number(par.grossup_extranjero) : 1));
+  };
 
   if (!ctx.parametros?.length) return <div className="vacio">Faltan los parámetros de pago (Configuración).</div>;
   if (!personas.length) return <div className="vacio">Todavía no hay días cargados.</div>;
@@ -35,43 +75,61 @@ export default function FacturacionPersonal({ ctx }) {
       {personas.map((p) => {
         const local = p.categoria === 'local';
         const ri = p.condicion_fiscal === 'RI';
+        const totales = [
+          ['aFacturar', 'Total a facturar a TM', 'total'],
+          ...(!local ? [['retencion', 'Retención exterior (TM la retiene)', ''], ['neto', 'Neto que cobra', 'fuerte']] : []),
+          ...(ri ? [['iva', 'IVA', ''], ['total', 'Total de la factura', 'fuerte']] : []),
+        ];
         return (
           <div key={p.persona_id} className="grupo-reemb">
-            <h3>{p.nombre} <span className="ayuda">{CATEGORIAS[p.categoria]} · {p.condicion_fiscal ? CONDICION[p.condicion_fiscal] : <span className="rojo">falta la condición fiscal</span>}</span></h3>
+            <h3>{p.nombre} <span className="ayuda">{CATEGORIAS[p.categoria]} · {p.condicion_fiscal ? CONDICION[p.condicion_fiscal] : <span className="rojo">falta la condición fiscal</span>}{p.identificacion ? ` · ${p.identificacion}` : ''}</span></h3>
+            <div className="recibos">
+              {p.meses.map((m) => <Recibo key={m.mes} m={m} ri={ri} local={local} />)}
+            </div>
             <div className="tabla-scroll">
-              <table className="tabla">
+              <table className="tabla recibo-tabla">
                 <thead>
                   <tr>
-                    <th>Mes</th>
-                    {COLUMNAS.map(([l, n]) => <th key={l} className="num" title={n}>{l}</th>)}
-                    <th className="num">Días</th>
-                    <th className="num">A facturar a TM</th>
-                    {!local && <><th className="num">Retención exterior</th><th className="num">Neto que cobra</th></>}
-                    {ri && <><th className="num">IVA</th><th className="num">Total factura</th></>}
-                    <th />
+                    <th rowSpan={2}>Concepto</th>
+                    {p.meses.map((m) => (
+                      <th key={m.mes} colSpan={3} className="col-mes">
+                        {mayuscula(nombreMes(`${m.mes}-01`))}
+                        <div className="ayuda">del {fecha(m.desde)} al {fecha(m.hasta)}</div>
+                      </th>
+                    ))}
+                  </tr>
+                  <tr>
+                    {p.meses.map((m) => [
+                      <th key={`${m.mes}c`} className="num col-mes">Cant.</th>,
+                      <th key={`${m.mes}t`} className="num">Tarifa</th>,
+                      <th key={`${m.mes}i`} className="num">Importe</th>,
+                    ])}
                   </tr>
                 </thead>
                 <tbody>
-                  {p.meses.map((m) => (
-                    <tr key={m.mes}>
-                      <td>{nombreMes(`${m.mes}-01`).replace(/^./, (l) => l.toUpperCase())}</td>
-                      {COLUMNAS.map(([l, , t]) => <td key={l} className="num">{diasDe(m.porTipo, t) || ''}</td>)}
-                      <td className="num">{m.dias}</td>
-                      <td className="num fuerte">{monto(m.aFacturar)}</td>
-                      {!local && <><td className="num">{monto(m.retencion)}</td><td className="num">{monto(m.neto)}</td></>}
-                      {ri && <><td className="num">{monto(m.iva)}</td><td className="num">{monto(m.total)}</td></>}
-                      <td className="ayuda">{m.enCurso ? `A la fecha; si sigue a bordo hasta fin de mes: ${m.diasProyectados} días, USD ${monto(m.aFacturarProyectado)}.` : ''}</td>
+                  {CONCEPTOS.map(([t, n]) => (
+                    <tr key={t}>
+                      <td>{n}</td>
+                      {p.meses.map((m) => {
+                        const cant = m.porTipo[t] ?? 0;
+                        return [
+                          <td key={`${m.mes}c`} className={`num col-mes ${cant ? '' : 'apagado'}`}>{cant}</td>,
+                          <td key={`${m.mes}t`} className={`num ${cant ? '' : 'apagado'}`}>{monto(tarifa(m, t, p.categoria))}</td>,
+                          <td key={`${m.mes}i`} className={`num ${cant ? '' : 'apagado'}`}>{monto(m.importePorTipo[t] ?? 0)}</td>,
+                        ];
+                      })}
                     </tr>
                   ))}
-                  <tr className="total">
-                    <td>Total</td>
-                    {COLUMNAS.map(([l, , t]) => <td key={l} className="num">{p.meses.reduce((a, m) => a + diasDe(m.porTipo, t), 0) || ''}</td>)}
-                    <td className="num">{p.meses.reduce((a, m) => a + m.dias, 0)}</td>
-                    <td className="num">{monto(sumar(p.meses, (m) => m.aFacturar))}</td>
-                    {!local && <><td className="num">{monto(sumar(p.meses, (m) => m.retencion))}</td><td className="num">{monto(sumar(p.meses, (m) => m.neto))}</td></>}
-                    {ri && <><td className="num">{monto(sumar(p.meses, (m) => m.iva))}</td><td className="num">{monto(sumar(p.meses, (m) => m.total))}</td></>}
-                    <td />
+                  <tr className="subtotal">
+                    <td>Días</td>
+                    {p.meses.map((m) => [<td key={`${m.mes}c`} className="num col-mes">{m.dias}</td>, <td key={`${m.mes}t`} />, <td key={`${m.mes}i`} />])}
                   </tr>
+                  {totales.map(([k, n, estilo]) => (
+                    <tr key={k} className={estilo}>
+                      <td>{n}</td>
+                      {p.meses.map((m) => [<td key={`${m.mes}c`} className="col-mes" />, <td key={`${m.mes}t`} />, <td key={`${m.mes}i`} className="num">{monto(m[k])}</td>])}
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -80,7 +138,7 @@ export default function FacturacionPersonal({ ctx }) {
       })}
       {errores.length > 0 && <ul className="alertas">{errores.map((e) => <li key={e} className="rojo">{e}</li>)}</ul>}
       <p className="ayuda">
-        USD por mes calendario. Cada día de viaje o a bordo (V Mob/Demob, E Offshore, R Overlap, S Standby) se paga al neto diario de los parámetros de pago, sin importar cómo se le certifique al cliente.
+        USD por mes calendario. Cada día de viaje o a bordo se paga a la tarifa diaria de los parámetros de pago, sin importar cómo se le certifique al cliente.
         El extranjero factura con el gross-up y TM retiene la diferencia; el local Responsable Inscripto suma IVA; el monotributista factura el neto.
       </p>
     </section>

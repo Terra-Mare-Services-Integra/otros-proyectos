@@ -6,9 +6,9 @@ import { abrir, borrarArchivo, rutaArchivo, subir } from '../lib/archivos.js';
 import { ESTADO_NOMBRE } from '../lib/calculo/seguimiento.js';
 
 const TIPOS_COMPROBANTE = ['FC A', 'FC B', 'FC C', 'FC E', 'NC A', 'NC B', 'Ticket', 'Otro'];
-const vacio = () => ({ fecha: '', proveedor: '', proveedor_cuit: '', tipo_comprobante: 'FC A', numero: '', item: 'R1', personas: [], concepto: '', neto_ars: '', iva_ars: '', total_ars: '', tc_manual: false, tc: '' });
+const vacio = () => ({ pagado_por: 'tm', fecha: '', proveedor: '', proveedor_cuit: '', tipo_comprobante: 'FC A', numero: '', item: 'R1', personas: [], concepto: '', neto_ars: '', iva_ars: '', total_ars: '', tc_manual: false, tc: '' });
 
-function Formulario({ ctx, inicial, alCerrar }) {
+export function FormReembolsable({ ctx, inicial, alCerrar }) {
   const existente = !!inicial?.id;
   const [r, setR] = useState(() => (existente
     ? { ...vacio(), ...inicial, neto_ars: String(inicial.neto_ars ?? ''), iva_ars: inicial.iva_ars != null ? String(inicial.iva_ars) : '', total_ars: inicial.total_ars != null ? String(inicial.total_ars) : '', tc: inicial.tc_manual ? String(inicial.tc ?? '') : '' }
@@ -35,7 +35,7 @@ function Formulario({ ctx, inicial, alCerrar }) {
         proyecto_id: ctx.proyecto.id, fecha: r.fecha, proveedor: r.proveedor.trim(), proveedor_cuit: r.proveedor_cuit.trim(),
         tipo_comprobante: r.tipo_comprobante, numero: r.numero.trim(), item: r.item, personas: r.personas, concepto: r.concepto.trim(),
         neto_ars: neto, iva_ars: aNumero(r.iva_ars), total_ars: aNumero(r.total_ars),
-        tc: conv.tc, tc_fecha: conv.tc_fecha, tc_manual: !!r.tc_manual, importe_usd: conv.importe_usd, clave: '',
+        tc: conv.tc, tc_fecha: conv.tc_fecha, tc_manual: !!r.tc_manual, importe_usd: conv.importe_usd, clave: '', pagado_por: r.pagado_por,
       };
       let id = inicial?.id;
       if (existente) {
@@ -65,7 +65,7 @@ function Formulario({ ctx, inicial, alCerrar }) {
 
   return (
     <form className="formulario" onSubmit={guardar}>
-      <h3>{existente ? 'Comprobante' : 'Nuevo comprobante'}</h3>
+      <h3>{existente ? 'Reembolsable' : 'Nuevo reembolsable (se le factura al cliente)'}</h3>
       <fieldset disabled={guardando}>
         <div className="fila">
           <label>Fecha<input type="date" required value={r.fecha} onChange={set('fecha')} /></label>
@@ -73,6 +73,7 @@ function Formulario({ ctx, inicial, alCerrar }) {
           <label>CUIT proveedor<input className="corto-monto" value={r.proveedor_cuit} onChange={set('proveedor_cuit')} placeholder="opcional" /></label>
           <label>Tipo<select value={r.tipo_comprobante} onChange={set('tipo_comprobante')}>{TIPOS_COMPROBANTE.map((t) => <option key={t}>{t}</option>)}</select></label>
           <label>Número<input required value={r.numero} onChange={set('numero')} placeholder="00001-00000104" /></label>
+          <label>Lo pagó<select value={r.pagado_por} onChange={set('pagado_por')}><option value="tm">Terra Mare</option><option value="aequora">Aequora</option></select></label>
           <label>Ítem<select value={r.item} onChange={set('item')}>{Object.entries(ITEMS).map(([k, n]) => <option key={k} value={k}>{k} · {n}</option>)}</select></label>
         </div>
         <datalist id="op-proveedores">{[...new Set(ctx.reembolsables.map((x) => x.proveedor))].map((p) => <option key={p} value={p} />)}</datalist>
@@ -111,7 +112,7 @@ function Formulario({ ctx, inicial, alCerrar }) {
 }
 
 /** Sube (o reemplaza) solo el PDF: sirve también para comprobantes de un certificado ya presentado. */
-function SubirPdf({ ctx, r }) {
+export function SubirPdf({ ctx, r, tabla = 'op_reembolsables', carpeta = 'reembolsables', recargar = 'reembolsables' }) {
   const [subiendo, setSubiendo] = useState(false);
   async function elegir(e) {
     const f = e.target.files?.[0];
@@ -119,12 +120,12 @@ function SubirPdf({ ctx, r }) {
     if (!f) return;
     setSubiendo(true);
     try {
-      const ruta = rutaArchivo(ctx.proyecto.id, 'reembolsables', r.id.slice(0, 8), f.name);
+      const ruta = rutaArchivo(ctx.proyecto.id, carpeta, r.id.slice(0, 8), f.name);
       await subir(ruta, f);
-      const u = await supabase.from('op_reembolsables').update({ archivo_ruta: ruta }).eq('id', r.id);
+      const u = await supabase.from(tabla).update({ archivo_ruta: ruta }).eq('id', r.id);
       if (u.error) throw u.error;
       if (r.archivo_ruta && r.archivo_ruta !== ruta) await borrarArchivo(r.archivo_ruta).catch(() => {});
-      await ctx.recargar('reembolsables');
+      await ctx.recargar(recargar);
     } catch (err) {
       alert(`No se pudo subir el PDF: ${mensajeError(err)}`);
     } finally {
@@ -232,7 +233,7 @@ export default function Reembolsables({ ctx }) {
         <div className="kpi fuerte"><span className="etiqueta">Reembolsables + fee a certificar</span><span className="kpi-valor mono">USD {monto(tPend.total)}</span></div>
         {ctx.editor && !editando && <div className="kpi-accion"><button onClick={() => setEditando({})}>+ Comprobante</button></div>}
       </div>
-      {editando && <Formulario key={editando.id ?? 'nuevo'} ctx={ctx} inicial={editando} alCerrar={() => setEditando(null)} />}
+      {editando && <FormReembolsable key={editando.id ?? 'nuevo'} ctx={ctx} inicial={editando} alCerrar={() => setEditando(null)} />}
 
       <Grupo {...comunes} titulo="Sin certificar" subtitulo="entran en el próximo certificado" lista={pend} />
       {porCert.map(({ c, lista }) => (

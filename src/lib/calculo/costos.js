@@ -100,10 +100,16 @@ export function facturacionPersonal({ movimientos, personal, parametros, tope, i
       const factor = p.categoria === 'extranjero' ? 1 + Number(par.grossup_extranjero) : 1;
       const clave = `${p.id}|${mes}`;
       if (!filas.has(clave)) {
-        filas.set(clave, { persona_id: p.id, nombre: p.nombre, categoria: p.categoria, condicion_fiscal: p.condicion_fiscal ?? null, mes, porTipo: {}, dias: 0, neto: 0, aFacturar: 0, diasProyectados: 0, aFacturarProyectado: 0, enCurso: false });
+        filas.set(clave, { persona_id: p.id, nombre: p.nombre, categoria: p.categoria, condicion_fiscal: p.condicion_fiscal ?? null, identificacion: p.identificacion ?? '', mes, porTipo: {}, importePorTipo: {}, tarifaPorTipo: {}, desde: null, hasta: null, dias: 0, neto: 0, aFacturar: 0, diasProyectados: 0, aFacturarProyectado: 0, enCurso: false });
       }
       const f = filas.get(clave);
       f.porTipo[m.tipo] = (f.porTipo[m.tipo] ?? 0) + diasReal;
+      f.importePorTipo[m.tipo] = round2((f.importePorTipo[m.tipo] ?? 0) + round2(diasReal * Number(par.neto_dia) * factor));
+      f.tarifaPorTipo[m.tipo] = round2(Number(par.neto_dia) * factor);
+      if (diasReal > 0) {
+        if (!f.desde || ini < f.desde) f.desde = ini;
+        if (!f.hasta || real > f.hasta) f.hasta = real;
+      }
       f.dias += diasReal;
       f.neto = round2(f.neto + diasReal * Number(par.neto_dia));
       f.aFacturar = round2(f.aFacturar + round2(diasReal * Number(par.neto_dia) * factor));

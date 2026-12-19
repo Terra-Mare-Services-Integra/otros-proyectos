@@ -51,3 +51,12 @@ test('imputación por fecha y cashflow con saldo', () => {
   assert.equal(m.find((x) => x.tipo === 'aequora').importe, -500);
   assert.equal(m.at(-1).saldo, 5000 - 300 - 500 - 1000 - 200 - 80);
 });
+
+test('reembolsable pagado por Aequora: se factura igual y TM se lo devuelve al costo', () => {
+  const r0 = repartija(fila);
+  const r = repartija(fila, [], [{ pagado_por: 'aequora', importe_usd: 100 }, { pagado_por: 'tm', importe_usd: 200 }]);
+  assert.equal(r.reembolsablesAequora, 100);
+  assert.equal(r.aPagarAequora, r0.aPagarAequora + 100);
+  assert.equal(r.resultadoAequora, r0.resultadoAequora);
+  assert.equal(r.margenTM, r0.margenTM);
+});

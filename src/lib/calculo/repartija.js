@@ -24,12 +24,15 @@ export function claveDeCosto(costo, filas) {
 
 /**
  * Repartija de un certificado (o del período en curso).
- * `fila` viene de filasResumen (con economia calculada); `costos` son los op_costos imputados a esa fila.
+ * `fila` viene de filasResumen (con economia calculada); `costos` son los op_costos imputados a esa fila;
+ * `reembolsables` son los comprobantes de la fila (para saber cuáles pagó Aequora: TM se los devuelve al costo).
  */
-export function repartija(fila, costos = []) {
+export function repartija(fila, costos = [], reembolsablesFila = []) {
   const lineas = fila.economia?.costos ?? [];
   const facturado = round2(Number(fila.certificado?.hes_total ?? fila.totales.total));
   const reembolsables = round2(Number(fila.totales.reembolsables));
+  const reembolsablesAequora = sumar(reembolsablesFila.filter((x) => x.pagado_por === 'aequora'), (x) => x.importe_usd);
+  const reembolsablesTM = round2(reembolsables - reembolsablesAequora);
   const aequoraBruto = sumar(lineas, (l) => Number(l.neto) + Number(l.aequora));
   const pagoCM = sumar(lineas, (l) => l.neto);
   const retencion = sumar(lineas, (l) => l.retencion);
@@ -38,14 +41,14 @@ export function repartija(fila, costos = []) {
   const aFavorAequora = sumar(cruce('aequora', 'tm'), aTrasladar);  // Aequora pagó algo de TM: se le suma
   const costosTM = sumar(costos.filter((c) => c.pagado_por === 'tm'), (c) => c.importe_usd);
   const costosAequora = sumar(costos.filter((c) => c.pagado_por === 'aequora'), (c) => c.importe_usd);
-  const aPagarAequora = round2(aequoraBruto - pagoCM - cargoAequora + aFavorAequora);
-  const margenTM = round2(facturado - reembolsables - pagoCM - aPagarAequora - costosTM);
+  const aPagarAequora = round2(aequoraBruto - pagoCM - cargoAequora + aFavorAequora + reembolsablesAequora);
+  const margenTM = round2(facturado - reembolsablesTM - pagoCM - aPagarAequora - costosTM);
   return {
-    facturado, reembolsables, aequoraBruto, pagoCM, retencion, cargoAequora, aFavorAequora, costosTM, costosAequora,
+    facturado, reembolsables, reembolsablesTM, reembolsablesAequora, aequoraBruto, pagoCM, retencion, cargoAequora, aFavorAequora, costosTM, costosAequora,
     aPagarAequora,
     margenTM,
     margenTMConRetencion: round2(margenTM - retencion),
-    resultadoAequora: round2(aPagarAequora - costosAequora),
+    resultadoAequora: round2(aPagarAequora - costosAequora - reembolsablesAequora),
     personas: fila.economia?.personas ?? [],
   };
 }
@@ -64,7 +67,7 @@ export function cashflow({ filas, costos, reembolsables, pagos, cliente = 'del c
   for (const c of costos ?? []) imputados.get(claveDeCosto(c, filas))?.push(c);
 
   for (const f of filas) {
-    const r = repartija(f, imputados.get(f.clave) ?? []);
+    const r = repartija(f, imputados.get(f.clave) ?? [], reembolsablesDeFila(f, reembolsables));
     const cert = f.certificado;
     const ref = cert ? `Cert. N.º ${cert.numero}` : 'En curso';
     if (cert) {
@@ -86,7 +89,7 @@ export function cashflow({ filas, costos, reembolsables, pagos, cliente = 'del c
     salida('aequora', null, 'Pago a Aequora', r.aPagarAequora);
   }
   for (const x of reembolsables ?? []) {
-    if (x.importe_usd == null) continue;
+    if (x.importe_usd == null || x.pagado_por === 'aequora') continue;
     mov.push({ clave: `r-${x.id}`, fecha: x.fecha, real: true, tipo: 'reembolsable', ref: x.item, concepto: `${x.proveedor}${x.concepto ? ` · ${x.concepto}` : ''}`, importe: -Number(x.importe_usd) });
   }
   for (const c of costos ?? []) {
@@ -99,9 +102,13 @@ export function cashflow({ filas, costos, reembolsables, pagos, cliente = 'del c
   return mov.map((m) => { saldo = round2(saldo + m.importe); return { ...m, saldo }; });
 }
 
+/** Comprobantes reembolsables de una fila: los vinculados al certificado o, en curso, los que entrarían. */
+export const reembolsablesDeFila = (fila, reembolsables) =>
+  (fila.certificado ? (reembolsables ?? []).filter((x) => x.certificado_id === fila.certificado.id) : (fila.reembolsables ?? []));
+
 /** Repartija de todas las filas con sus costos imputados. */
-export function repartijas(filas, costos) {
+export function repartijas(filas, costos, reembolsables = []) {
   const imputados = new Map(filas.map((f) => [f.clave, []]));
   for (const c of costos ?? []) imputados.get(claveDeCosto(c, filas))?.push(c);
-  return filas.map((f) => ({ fila: f, costos: imputados.get(f.clave) ?? [], ...repartija(f, imputados.get(f.clave) ?? []) }));
+  return filas.map((f) => ({ fila: f, costos: imputados.get(f.clave) ?? [], ...repartija(f, imputados.get(f.clave) ?? [], reembolsablesDeFila(f, reembolsables)) }));
 }

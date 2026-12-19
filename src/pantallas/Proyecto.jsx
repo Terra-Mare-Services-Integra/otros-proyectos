@@ -5,20 +5,18 @@ import { desdeSerie } from '../lib/proyecto.js';
 import Resumen from './Resumen.jsx';
 import Calendario from './Calendario.jsx';
 import Movimientos from './Movimientos.jsx';
-import Reembolsables from './Reembolsables.jsx';
 import TipoCambio from './TipoCambio.jsx';
 import Certificados from './Certificados.jsx';
 import Configuracion from './Configuracion.jsx';
-import Costos from './Costos.jsx';
+import Gastos from './Gastos.jsx';
 import Cashflow from './Cashflow.jsx';
 import FacturacionPersonal from './FacturacionPersonal.jsx';
 
 const PESTANAS = [
   ['resumen', 'Resumen'],
   ['calendario', 'Calendario'],
-  ['reembolsables', 'Reembolsables'],
+  ['gastos', 'Gastos'],
   ['facturacion', 'Facturación del personal'],
-  ['costos', 'Costos internos'],
   ['cashflow', 'Cashflow'],
   ['tc', 'Tipo de cambio'],
   ['certificados', 'Certificados'],
@@ -82,8 +80,8 @@ export default function Proyecto({ id, pestana, editor }) {
   if (proyecto === null) return <><a className="volver" href="#/">← Proyectos</a><p className="aviso">No existe el proyecto o no tenés acceso.</p></>;
   if (!ctx) return <p className="aviso">Cargando…</p>;
 
-  const visibles = PESTANAS.filter(([k]) => !['config', 'costos', 'cashflow', 'facturacion'].includes(k) || editor);
-  const pedida = pestana === 'movimientos' ? 'calendario' : pestana;
+  const visibles = PESTANAS.filter(([k]) => !['config', 'cashflow', 'facturacion'].includes(k) || editor);
+  const pedida = { movimientos: 'calendario', reembolsables: 'gastos', costos: 'gastos' }[pestana] ?? pestana;
   const actual = visibles.some(([k]) => k === pedida) ? pedida : 'resumen';
   return (
     <>
@@ -109,11 +107,10 @@ export default function Proyecto({ id, pestana, editor }) {
       </nav>
       {actual === 'resumen' && <Resumen ctx={ctx} />}
       {actual === 'calendario' && <><Calendario ctx={ctx} /><Movimientos ctx={ctx} /></>}
-      {actual === 'reembolsables' && <Reembolsables ctx={ctx} />}
+      {actual === 'gastos' && <Gastos ctx={ctx} />}
       {actual === 'tc' && <TipoCambio ctx={ctx} />}
       {actual === 'certificados' && <Certificados ctx={ctx} />}
       {actual === 'facturacion' && <FacturacionPersonal ctx={ctx} />}
-      {actual === 'costos' && <Costos ctx={ctx} />}
       {actual === 'cashflow' && <Cashflow ctx={ctx} />}
       {actual === 'config' && <Configuracion ctx={ctx} />}
     </>

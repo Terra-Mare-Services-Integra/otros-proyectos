@@ -10,7 +10,7 @@ import { abrir, borrarArchivo, rutaArchivo, sello, subir } from '../lib/archivos
 const vacio = () => ({ fecha: '', concepto: '', proveedor: '', comprobante: '', moneda: 'ARS', importe: '', tc_manual: false, tc: '', pagado_por: 'tm', a_cargo_de: 'tm', recargo: '0', certificado_id: '', notas: '' });
 const numTexto = (v) => (v == null ? '' : String(v).replace('.', ','));
 
-function Formulario({ ctx, inicial, alCerrar }) {
+export function FormCosto({ ctx, inicial, alCerrar }) {
   const existente = !!inicial?.id;
   const [c, setC] = useState(() => (existente
     ? { ...vacio(), ...inicial, importe: numTexto(inicial.importe), tc: inicial.tc_manual ? numTexto(inicial.tc) : '', recargo: numTexto(Math.round(Number(inicial.recargo_pct ?? 0) * 10000) / 100), certificado_id: inicial.certificado_id ?? '' }
@@ -69,7 +69,7 @@ function Formulario({ ctx, inicial, alCerrar }) {
 
   return (
     <form className="formulario" onSubmit={guardar}>
-      <h3>{existente ? 'Costo' : 'Nuevo costo'}</h3>
+      <h3>{existente ? 'Costo interno' : 'Nuevo costo interno (no se le cobra al cliente)'}</h3>
       <fieldset disabled={guardando}>
         <div className="fila">
           <label>Fecha<input type="date" required value={c.fecha} onChange={set('fecha')} /></label>
@@ -144,7 +144,7 @@ export default function Costos({ ctx }) {
         <div className="kpi"><span className="etiqueta">TM pagó por cuenta de Aequora</span><span className="kpi-valor mono">USD {monto(sumar(costos.filter((c) => c.pagado_por === 'tm' && c.a_cargo_de === 'aequora'), aTrasladar))}</span><span className="ayuda">se le descuenta a Aequora (con recargo)</span></div>
         {ctx.editor && !editando && <div className="kpi-accion"><button onClick={() => setEditando({})}>+ Costo</button></div>}
       </div>
-      {editando && <Formulario key={editando.id ?? 'nuevo'} ctx={ctx} inicial={editando} alCerrar={() => setEditando(null)} />}
+      {editando && <FormCosto key={editando.id ?? 'nuevo'} ctx={ctx} inicial={editando} alCerrar={() => setEditando(null)} />}
 
       {!costos.length ? <div className="vacio">Todavía no hay costos cargados. Acá van los gastos del proyecto que no se le cobran al cliente: seguros, EPP, exámenes, etc.</div> : (
         <div className="tabla-scroll">
