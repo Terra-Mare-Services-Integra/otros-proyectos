@@ -297,3 +297,6 @@ table.tarifas-cm input.celda{ width:110px; }
   .tabla-scroll{ overflow:visible !important; }
   body{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
 }
+.cuadros-res{ display:flex; gap:24px; flex-wrap:wrap; align-items:flex-start; }
+.cuadro-res{ flex:1 1 320px; max-width:460px; }
+.cuadro-res h4{ margin:0 0 6px; }

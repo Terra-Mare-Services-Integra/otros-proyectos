@@ -3,6 +3,92 @@ import { supabase } from '../lib/supabase.js';
 import { aNumero, fecha, mensajeError, monto } from '../lib/formato.js';
 import { filasResumen } from '../lib/proyecto.js';
 import { cashflow } from '../lib/calculo/repartija.js';
+import { CONCEPTO_NOMBRE, cuadrosResultados } from '../lib/calculo/resultados.js';
+
+const COLS = [
+  ['dias', 'Días', 'cant'], ['facturado', 'Facturado VMOS'], ['grossup', 'de eso, grossing up'], ['aequora', 'Tarifa Aequora'],
+  ['cm', 'Company Man'], ['transferencia', 'Transferencia Aequora'], ['margenTM', 'Margen TM'], ['retencion', 'Retención exterior'], ['aDistribuir', 'Grossing up a distribuir'],
+];
+const suma = (filas, k) => Math.round(filas.reduce((a, f) => a + Number(f[k] ?? 0), 0) * 100) / 100;
+
+/** Todo lo certificado (y lo en curso) abierto por persona y concepto. */
+function PorPersona({ lineas }) {
+  const personas = [...new Set(lineas.map((l) => l.persona_id))];
+  const celda = (k, v, tipo) => <td key={k} className={`num ${['margenTM', 'aDistribuir'].includes(k) ? 'fuerte' : ''}`}>{tipo === 'cant' ? v : monto(v)}</td>;
+  return (
+    <section>
+      <h3>Por persona y concepto (USD, todo el proyecto)</h3>
+      <div className="tabla-scroll">
+        <table className="tabla">
+          <thead><tr><th>Company Man</th><th>Concepto</th>{COLS.map(([k, n]) => <th key={k} className="num">{n}</th>)}</tr></thead>
+          <tbody>
+            {personas.map((pid) => {
+              const filas = lineas.filter((l) => l.persona_id === pid);
+              return [
+                ...filas.map((l, i) => (
+                  <tr key={`${pid}${l.concepto}`}>
+                    <td>{i === 0 ? <>{l.persona}<div className="ayuda">{l.categoria === 'extranjero' ? 'Extranjero' : 'Local'}</div></> : ''}</td>
+                    <td>{CONCEPTO_NOMBRE[l.concepto] ?? l.concepto}</td>
+                    {COLS.map(([k, , t]) => celda(k, l[k], t))}
+                  </tr>
+                )),
+                <tr key={`${pid}-sub`} className="subtotal"><td /><td>Subtotal</td>{COLS.map(([k, , t]) => celda(k, suma(filas, k), t))}</tr>,
+              ];
+            })}
+            <tr className="total"><td>Total</td><td />{COLS.map(([k, , t]) => celda(k, suma(lineas, k), t))}</tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="ayuda">Facturado VMOS = días × tarifa al cliente. El grossing up es lo que VMOS paga de más por ser extranjero (sobre la tarifa local). Tarifa Aequora = Company Man + transferencia a Aequora. Margen TM = facturado sin grossing up − tarifa Aequora. Grossing up a distribuir = grossing up − retención del exterior.</p>
+    </section>
+  );
+}
+
+function Cuadro({ titulo, filas }) {
+  return (
+    <div className="cuadro-res">
+      <h4>{titulo}</h4>
+      <table className="tabla repartija">
+        <tbody>
+          {filas.filter(Boolean).map(([n, v, estilo]) => <tr key={n} className={estilo ?? ''}><td>{n}</td><td className="num">{monto(v)}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Cuadros de resultados de Aequora y TM. */
+function Resultados({ aequora: a, tm }) {
+  return (
+    <section>
+      <h3>Resultados (USD, todo el proyecto)</h3>
+      <div className="cuadros-res">
+        <Cuadro titulo="Aequoramarine" filas={[
+          ['Tarifa Aequora por los días', a.tarifa],
+          ['− Company Man (los paga TM por cuenta de Aequora)', -a.cm],
+          ['= Transferencia por los días', a.transferenciaDias, 'subtotal'],
+          a.ajustes ? ['± Costos y reembolsables entre empresas', a.ajustes] : null,
+          ['A transferir a Aequora', a.aTransferir, 'subtotal'],
+          a.gastosPropios ? ['− Gastos que pagó Aequora', -a.gastosPropios] : null,
+          ['Resultado Aequora', a.resultado, 'total'],
+        ]} />
+        <Cuadro titulo="Terra Mare" filas={[
+          ['Margen por los días (sin grossing up)', tm.margenDias],
+          ['+ Fee de reembolsables', tm.fee],
+          tm.hes ? ['± Ajuste por la HES', tm.hes] : null,
+          tm.otros ? ['− Costos internos de TM (netos de recuperos)', tm.otros] : null,
+          ['Resultado TM', tm.resultado, 'total'],
+        ]} />
+        <Cuadro titulo="Grossing up (a definir)" filas={[
+          ['Grossing up cobrado a VMOS', tm.grossup],
+          ['− Retención del exterior (si se paga)', -tm.retencion],
+          ['A distribuir', tm.aDistribuir, 'total'],
+        ]} />
+      </div>
+    </section>
+  );
+}
+
 
 function Pago({ ctx, m }) {
   const p = m.pago;
@@ -48,11 +134,14 @@ export default function Cashflow({ ctx }) {
   const pagables = movs.filter((m) => m.certificado && ['persona', 'retencion', 'aequora'].includes(m.tipo))
     .sort((a, b) => b.certificado.numero - a.certificado.numero);
 
+  const res = useMemo(() => cuadrosResultados(filas, ctx.tarifas, ctx.costos, ctx.reembolsables), [filas, ctx.tarifas, ctx.costos, ctx.reembolsables]);
   if (!ctx.parametros) return <div className="vacio">Faltan los parámetros de pago (Configuración).</div>;
   if (!filas.length) return <div className="vacio">Todavía no hay días ni comprobantes cargados.</div>;
 
   return (
     <>
+      <PorPersona lineas={res.lineas} />
+      <Resultados aequora={res.aequora} tm={res.tm} />
       <section>
         <h3>Pagos a Company Man y Aequora</h3>
         {!pagables.length ? <div className="vacio">Se arman al guardar el primer certificado.</div> : (

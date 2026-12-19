@@ -1,0 +1,73 @@
+// Apertura de lo certificado por persona y concepto, y cuadros de resultados de Aequora y de TM.
+import { tarifaVigente } from './certificacion.js';
+import { round2, sumar } from './fechas.js';
+import { repartijas } from './repartija.js';
+
+export const CONCEPTO_NOMBRE = { offshore: 'Offshore', overlap: 'Overlap', mob_demob: 'Mob / Demob', standby: 'Standby' };
+const ORDEN = ['mob_demob', 'offshore', 'overlap', 'standby'];
+const claveConcepto = (l) => {
+  const t = l.tipo ?? l.concepto;
+  return t === 'mob' || t === 'demob' ? 'mob_demob' : t;
+};
+
+/**
+ * Una fila por persona y concepto (lo que realmente hizo), sumando todos los certificados y lo en curso.
+ * Facturado VMOS = días × tarifa; de eso, el grossing up es lo que el extranjero paga de más sobre la tarifa local.
+ * Tarifa Aequora = Company Man + transferencia a Aequora. Margen TM = facturado sin grossing up − tarifa Aequora.
+ * Grossing up a distribuir = grossing up cobrado − retención del exterior (si se paga).
+ */
+export function porPersonaConcepto(filas, tarifas) {
+  const g = new Map();
+  for (const f of filas) {
+    for (const l of f.economia?.costos ?? []) {
+      const c = claveConcepto(l);
+      const clave = `${l.persona_id}|${c}`;
+      if (!g.has(clave)) g.set(clave, { persona_id: l.persona_id, persona: l.persona, categoria: l.categoria, concepto: c, dias: 0, facturado: 0, grossup: 0, aequora: 0, cm: 0, transferencia: 0, margenTM: 0, retencion: 0, aDistribuir: 0 });
+      const x = g.get(clave);
+      const facturado = Number(l.importe ?? round2(l.dias * l.tarifa));
+      const local = l.categoria === 'extranjero' ? tarifaVigente(tarifas, l.concepto, 'local', l.desde)?.tarifa : null;
+      const grossup = local != null ? round2(facturado - l.dias * Number(local)) : 0;
+      const cm = Number(l.neto);
+      const transferencia = Number(l.aequora);
+      x.dias += l.dias;
+      x.facturado = round2(x.facturado + facturado);
+      x.grossup = round2(x.grossup + grossup);
+      x.cm = round2(x.cm + cm);
+      x.transferencia = round2(x.transferencia + transferencia);
+      x.aequora = round2(x.aequora + cm + transferencia);
+      x.margenTM = round2(x.margenTM + facturado - grossup - cm - transferencia);
+      x.retencion = round2(x.retencion + Number(l.retencion ?? 0));
+      x.aDistribuir = round2(x.aDistribuir + grossup - Number(l.retencion ?? 0));
+    }
+  }
+  return [...g.values()].sort((a, b) => a.persona.localeCompare(b.persona) || ORDEN.indexOf(a.concepto) - ORDEN.indexOf(b.concepto));
+}
+
+/** Cuadros de resultados de Aequora y de TM, sobre todos los certificados y lo en curso. */
+export function cuadrosResultados(filas, tarifas, costos, reembolsables) {
+  const lineas = porPersonaConcepto(filas, tarifas);
+  const r = repartijas(filas, costos ?? [], reembolsables ?? []);
+  const s = (k) => sumar(lineas, (x) => x[k]);
+  const t = (k) => sumar(r, (x) => x[k]);
+  const fee = sumar(filas, (f) => Number(f.totales?.fee ?? 0));
+  const hes = sumar(filas, (f) => (f.certificado?.hes_total != null ? Number(f.certificado.hes_total) - Number(f.totales.total) : 0));
+
+  const aPagar = t('aPagarAequora');
+  const aequora = {
+    tarifa: s('aequora'),
+    cm: s('cm'),
+    transferenciaDias: s('transferencia'),
+    ajustes: round2(aPagar - s('transferencia')), // costos y reembolsables cruzados entre las empresas
+    aTransferir: aPagar,
+    gastosPropios: round2(t('costosAequora') + t('reembolsablesAequora')),
+    resultado: t('resultadoAequora'),
+  };
+  const margenDias = s('margenTM');
+  const otros = round2(t('margenTM') - margenDias - s('grossup') - fee - hes); // costos internos de TM, netos de recuperos
+  const tm = {
+    margenDias, fee, hes, otros,
+    resultado: round2(margenDias + fee + hes + otros),
+    grossup: s('grossup'), retencion: s('retencion'), aDistribuir: s('aDistribuir'),
+  };
+  return { lineas, aequora, tm };
+}
