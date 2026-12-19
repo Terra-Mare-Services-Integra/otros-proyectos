@@ -20,7 +20,7 @@ export function FormReembolsable({ ctx, inicial, alCerrar }) {
   const neto = aNumero(r.neto_ars);
   const conv = useMemo(() => convertir({ fecha: r.fecha, neto_ars: neto, tc_manual: r.tc_manual, tc: aNumero(r.tc) }, ctx.serie), [r.fecha, neto, r.tc_manual, r.tc, ctx.serie]);
   const dup = useMemo(() => buscarDuplicado(ctx.reembolsables, { ...r, id: inicial?.id }), [ctx.reembolsables, r, inicial]);
-  const bloqueado = !!dup.exacto || !(neto > 0) || !r.fecha || !r.proveedor.trim() || !r.numero.trim() || conv.importe_usd == null;
+  const bloqueado = !!dup.exacto || !(neto > 0) || !/^20\d\d-\d\d-\d\d$/.test(r.fecha ?? "") || !r.proveedor.trim() || !r.numero.trim() || conv.importe_usd == null;
 
   const set = (k) => (e) => setR({ ...r, [k]: e.target.value });
   const togglePersona = (id) => setR({ ...r, personas: r.personas.includes(id) ? r.personas.filter((x) => x !== id) : [...r.personas, id] });
@@ -68,7 +68,7 @@ export function FormReembolsable({ ctx, inicial, alCerrar }) {
       <h3>{existente ? 'Reembolsable' : 'Nuevo reembolsable (se le factura al cliente)'}</h3>
       <fieldset disabled={guardando}>
         <div className="fila">
-          <label>Fecha<input type="date" required value={r.fecha} onChange={set('fecha')} /></label>
+          <label>Fecha<input type="date" required min="2000-01-01" max="2099-12-31" value={r.fecha} onChange={set('fecha')} /></label>
           <label>Proveedor<input required value={r.proveedor} onChange={set('proveedor')} list="op-proveedores" /></label>
           <label>CUIT proveedor<input className="corto-monto" value={r.proveedor_cuit} onChange={set('proveedor_cuit')} placeholder="opcional" /></label>
           <label>Tipo<select value={r.tipo_comprobante} onChange={set('tipo_comprobante')}>{TIPOS_COMPROBANTE.map((t) => <option key={t}>{t}</option>)}</select></label>

@@ -27,7 +27,7 @@ export function FormCosto({ ctx, inicial, alCerrar }) {
   );
   const recargo = (aNumero(c.recargo) ?? 0) / 100;
   const cruzado = c.pagado_por !== c.a_cargo_de;
-  const bloqueado = !c.fecha || !c.concepto.trim() || !(importe > 0) || !(conv.importe_usd > 0) || recargo < 0 || recargo >= 1;
+  const bloqueado = !/^20\d\d-\d\d-\d\d$/.test(c.fecha) || !c.concepto.trim() || !(importe > 0) || !(conv.importe_usd > 0) || recargo < 0 || recargo >= 1;
 
   async function guardar(e) {
     e.preventDefault();
@@ -72,7 +72,7 @@ export function FormCosto({ ctx, inicial, alCerrar }) {
       <h3>{existente ? 'Costo interno' : 'Nuevo costo interno (no se le cobra al cliente)'}</h3>
       <fieldset disabled={guardando}>
         <div className="fila">
-          <label>Fecha<input type="date" required value={c.fecha} onChange={set('fecha')} /></label>
+          <label>Fecha<input type="date" required min="2000-01-01" max="2099-12-31" value={c.fecha} onChange={set('fecha')} /></label>
           <label>Concepto<input required value={c.concepto} onChange={set('concepto')} placeholder="Ej.: Seguro de vida" list="op-costos-conceptos" /></label>
           <label>Proveedor<input value={c.proveedor} onChange={set('proveedor')} /></label>
           <label>Comprobante<input value={c.comprobante} onChange={set('comprobante')} placeholder="FC A 00001-00000123" /></label>
