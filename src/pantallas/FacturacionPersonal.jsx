@@ -112,7 +112,6 @@ function Recibo({ m, p, emisor, proyecto, tarifa, hoy, ivaPct }) {
           <button type="button" className="chico" onClick={() => bajarProforma({ m, p, emisor, proyecto, tarifa, hoy, ivaPct }).catch((e) => alert(`No se pudo generar: ${e.message}`))}>Proforma PDF</button>
         </span>
       </div>
-      {!local && m.grossup > 0 && <p className="rs-costo-tm">Costo adicional para TM, fuera de esta factura: grossing up por la retención del exterior <strong>USD {monto(m.grossup)}</strong>.</p>}
       {m.enCurso && <p className="ayuda">Sigue a bordo: es a la fecha. Si sigue hasta fin de mes: {m.diasProyectados} días, USD {monto(m.aFacturarProyectado)}.</p>}
     </article>
   );
