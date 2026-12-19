@@ -29,7 +29,7 @@ const mesSiguiente = (iso, n) => {
 };
 
 /** Un mes: la grilla de días por persona. */
-function Mes({ ctx, mes, personal, actual, editando, setEditando }) {
+export function Mes({ ctx, mes, personal, actual, editando, setEditando }) {
   const hasta = ultimoDiaDelMes(mes);
   const filas = useMemo(() => {
     const todas = filasCalendario({ movimientos: ctx.movimientos, personal, desde: mes, hasta, tope: ctx.hoy });

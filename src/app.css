@@ -290,3 +290,10 @@ table.calendario th.res-cal, table.calendario td.res-cal{ width:56px; min-width:
 table.tarifas-cm{ width:auto; }
 table.tarifas-cm td:first-child{ min-width:220px; }
 table.tarifas-cm input.celda{ width:110px; }
+.titulo-reporte{ font-size:18px; margin:16px 0 8px; }
+@media print{
+  .barra, .pestanas, .no-imprimir, .rs-concepto button, .aviso{ display:none !important; }
+  .reporte-aequora .mes-cal, .reporte-aequora .recibo-sueldo{ break-inside:avoid; }
+  .tabla-scroll{ overflow:visible !important; }
+  body{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+}
