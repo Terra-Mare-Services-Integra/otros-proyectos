@@ -326,23 +326,20 @@ function Tarifario({ ctx }) {
   );
 }
 
-const COLS_CM = [['neto_dia', 'Offshore'], ['cm_overlap', 'Overlap'], ['cm_mob_demob', 'Mob / Demob'], ['cm_standby', 'Standby']];
+const COLS_CM = [['neto_dia', 'Offshore'], ['cm_overlap', 'Overlap'], ['cm_mob_demob', 'Mob / Demob']];
 
-/**
- * Lo que cobra cada Company Man por día, en USD: una fila por persona, una columna por concepto.
- * Edita la vigencia más reciente de cada persona (las anteriores quedan para los días ya trabajados).
- */
+/** Lo que cobra cada Company Man por día, en USD. Una fila por persona, un valor por concepto. */
 function TarifasCompanyMan({ ctx }) {
-  const actual = (persona) => (ctx.parametros ?? []).filter((x) => x.persona_id === persona.id).sort((x, y) => x.vigente_desde.localeCompare(y.vigente_desde)).at(-1) ?? null;
+  const fila = (persona) => (ctx.parametros ?? []).filter((x) => x.persona_id === persona.id).sort((x, y) => x.vigente_desde.localeCompare(y.vigente_desde)).at(-1) ?? null;
+  const valor = (f, k) => (f?.[k] != null ? Number(f[k]) : f?.neto_dia != null ? Number(f.neto_dia) : null);
   async function guardar(persona, k, texto) {
-    const fila = actual(persona);
+    const f = fila(persona);
     const v = aNumero(texto);
-    const anterior = fila?.[k] == null ? null : Number(fila[k]);
-    if (v === anterior || (k === 'neto_dia' && v == null)) return;
+    if (v == null || v === valor(f, k)) return;
     try {
-      const r = fila
-        ? await supabase.from('op_parametros_pago').update({ [k]: v }).eq('id', fila.id)
-        : await supabase.from('op_parametros_pago').insert({ proyecto_id: ctx.proyecto.id, persona_id: persona.id, vigente_desde: ctx.proyecto.fecha_inicio ?? '2000-01-01', [k]: v });
+      const r = f
+        ? await supabase.from('op_parametros_pago').update({ [k]: v }).eq('id', f.id)
+        : await supabase.from('op_parametros_pago').insert({ proyecto_id: ctx.proyecto.id, persona_id: persona.id, vigente_desde: '2000-01-01', [k]: v });
       if (r.error) throw r.error;
       await ctx.recargar('parametros');
     } catch (e) {
@@ -351,42 +348,29 @@ function TarifasCompanyMan({ ctx }) {
   }
   return (
     <section>
-      <h3>Tarifa Company Man (USD por día, costo interno)</h3>
-      <div className="tabla-scroll">
-        <table className="tabla tarifas-cm">
-          <thead><tr><th>Company Man</th>{COLS_CM.map(([k, n]) => <th key={k} className="num">{n}</th>)}<th>Rige desde</th></tr></thead>
-          <tbody>
-            {ctx.personal.map((p) => {
-              const f = actual(p);
-              const filas = (ctx.parametros ?? []).filter((x) => x.persona_id === p.id).sort((x, y) => x.vigente_desde.localeCompare(y.vigente_desde));
-              const anterior = filas.length > 1 ? filas.at(-2) : null;
-              // Valor que regía antes de la vigencia actual, si era distinto (los días anteriores se pagan a ese).
-              const antes = (k) => {
-                if (!anterior) return null;
-                const v = (x) => (x[k] == null ? Number(x.neto_dia) : Number(x[k]));
-                return v(anterior) !== v(f) ? v(anterior) : null;
-              };
-              return (
-                <tr key={p.id}>
-                  <td>{p.nombre}<div className="ayuda">{p.categoria === 'extranjero' ? 'Extranjero' : 'Local'}</div></td>
-                  {COLS_CM.map(([k]) => (
-                    <td key={k} className="num">
-                      <input
-                        key={`${f?.id}-${f?.[k]}`} className="celda num" inputMode="decimal" defaultValue={f?.[k] == null ? '' : String(Number(f[k])).replace('.', ',')}
-                        placeholder={k === 'neto_dia' ? '' : '= Offshore'} onBlur={(e) => guardar(p, k, e.target.value)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-                      />
-                      {antes(k) != null && <div className="ayuda">antes: {monto(antes(k))}</div>}
-                    </td>
-                  ))}
-                  <td className="ayuda">{f ? fecha(f.vigente_desde) : '—'}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      <p className="ayuda">Igual para local o extranjero. Vacío = se paga como el Offshore. Se guarda al salir de la celda. Cada valor rige desde la fecha de la última columna; los días anteriores se pagan al valor de antes. Los Company Man nuevos aparecen solos al darlos de alta en Personal.</p>
+      <h3>Tarifa Company Man (USD por día)</h3>
+      <table className="tabla tarifas-cm">
+        <thead><tr><th>Company Man</th>{COLS_CM.map(([k, n]) => <th key={k} className="num">{n}</th>)}</tr></thead>
+        <tbody>
+          {ctx.personal.map((p) => {
+            const f = fila(p);
+            return (
+              <tr key={p.id}>
+                <td>{p.nombre}</td>
+                {COLS_CM.map(([k]) => (
+                  <td key={k} className="num">
+                    <input
+                      key={`${f?.id}-${valor(f, k)}`} className="celda num" inputMode="decimal"
+                      defaultValue={valor(f, k) == null ? '' : String(valor(f, k)).replace('.', ',')}
+                      onBlur={(e) => guardar(p, k, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                    />
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </section>
   );
 }
