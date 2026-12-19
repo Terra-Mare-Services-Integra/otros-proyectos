@@ -12,6 +12,15 @@ const LEYENDA = [
   ['sin_certificar', '·', 'Sin certificar dentro de su período'],
 ];
 
+// Columnas del resumen por concepto, a la derecha de cada mes.
+const RESUMEN = [
+  ['V', 'Mob / Demob', ['mob', 'demob']],
+  ['E', 'Embarque', ['offshore']],
+  ['R', 'Overlap', ['overlap']],
+  ['S', 'Standby', ['standby']],
+];
+const porConcepto = (f) => RESUMEN.map(([, , tipos]) => f.celdas.filter((c) => c.movimiento && tipos.includes(c.tipo)).length);
+
 const primeroDelMes = (iso) => `${iso.slice(0, 7)}-01`;
 const mesSiguiente = (iso, n) => {
   const [y, m] = iso.split('-').map(Number);
@@ -53,7 +62,8 @@ function Mes({ ctx, mes, personal, actual, editando, setEditando }) {
                     <div>{DIAS_SEMANA[diaSemana(d)]}</div><div>{Number(d.slice(8))}</div>
                   </th>
                 ))}
-                <th className="num">Días</th>
+                {RESUMEN.map(([l, n], i) => <th key={l} className={`num res-cal ${i === 0 ? 'res-ini' : ''}`} title={n}><div>{l}</div><div className="ayuda">{n}</div></th>)}
+                <th className="num res-cal">Total</th>
               </tr>
             </thead>
             <tbody>
@@ -68,10 +78,21 @@ function Mes({ ctx, mes, personal, actual, editando, setEditando }) {
                       {c.letra}
                     </td>
                   ))}
-                  <td className="num fuerte">{f.dias}{f.sinCertificar > 0 && <div className="ayuda rojo">{f.sinCertificar} sin cert.</div>}</td>
+                  {porConcepto(f).map((n, i) => <td key={RESUMEN[i][0]} className={`num res-cal ${i === 0 ? 'res-ini' : ''} ${n ? '' : 'apagado'}`}>{n}</td>)}
+                  <td className="num fuerte res-cal">{f.dias}{f.sinCertificar > 0 && <div className="ayuda rojo">{f.sinCertificar} sin cert.</div>}</td>
                 </tr>
               ))}
             </tbody>
+            {filas.length > 1 && (
+              <tfoot>
+                <tr className="subtotal">
+                  <td className="fijo">Total del mes</td>
+                  <td colSpan={dias.length} />
+                  {RESUMEN.map(([l], i) => <td key={l} className={`num res-cal ${i === 0 ? 'res-ini' : ''}`}>{filas.reduce((a, f) => a + porConcepto(f)[i], 0)}</td>)}
+                  <td className="num fuerte res-cal">{total}</td>
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       )}

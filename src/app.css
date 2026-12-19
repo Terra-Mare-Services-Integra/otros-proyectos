@@ -276,3 +276,7 @@ table.recibo-tabla td.apagado{ color:#aab; }
 .rs-tabla col.rs-c-concepto{ width:46%; }
 .rs-tabla col.rs-c-num{ width:18%; }
 .rs-costo-tm{ margin:0; padding:8px 18px; font-size:12px; background:#fff7e6; color:#7a4d00; border-top:1px solid #f0dcb0; }
+table.calendario th.res-cal, table.calendario td.res-cal{ min-width:58px; padding:4px 8px; background:#f5f7fa; }
+table.calendario .res-ini{ border-left:2px solid #c9d2df; }
+table.calendario th.res-cal .ayuda{ font-size:9px; font-weight:400; white-space:nowrap; }
+table.calendario td.res-cal.apagado{ color:#b4bcc8; }
