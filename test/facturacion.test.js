@@ -54,7 +54,7 @@ test('tarifa propia de un Company Man', async () => {
   assert.equal(tarifaCM(parametrosVigentes(pars, '2030-01-15', 'x'), 'offshore'), 100); // antes de su vigencia
   const px = parametrosVigentes(pars, '2030-02-10', 'x');
   assert.equal(tarifaCM(px, 'offshore'), 120);
-  assert.equal(tarifaCM(px, 'mob'), 70);          // vacío en la propia: la general
+  assert.equal(tarifaCM(px, 'mob'), 120);         // vacío en la propia: su Offshore
   assert.equal(px.aequora_dia_offshore, 180);     // Aequora siempre de la general
   assert.equal(tarifaCM(parametrosVigentes(pars, '2030-02-10', 'y'), 'offshore'), 100);
   assert.equal(tarifaCM(parametrosVigentes(pars, '2030-02-10'), 'offshore'), 100);

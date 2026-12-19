@@ -6,16 +6,18 @@ const vigente = (filas, fecha) =>
   [...filas].sort((a, b) => a.vigente_desde.localeCompare(b.vigente_desde)).filter((p) => p.vigente_desde <= fecha).at(-1) ?? null;
 
 /**
- * Parámetros vigentes a una fecha (última fila general con vigente_desde ≤ fecha). Con `personaId`, la tarifa propia
- * de ese Company Man vigente a la fecha reemplaza las columnas CM que tenga cargadas.
+ * Parámetros vigentes a una fecha (última fila general con vigente_desde ≤ fecha). Con `personaId`, la tarifa de ese
+ * Company Man vigente a la fecha reemplaza las columnas CM (la general queda de respaldo si no tiene ninguna).
  */
 export function parametrosVigentes(parametros, fecha, personaId) {
   const general = vigente((parametros ?? []).filter((p) => !p.persona_id), fecha);
   if (!general || !personaId) return general;
   const propia = vigente((parametros ?? []).filter((p) => p.persona_id === personaId), fecha);
   if (!propia) return general;
+  // La tarifa de la persona manda entera: un concepto vacío es "igual que su Offshore".
   const r = { ...general, propia: true };
-  for (const k of CAMPOS_CM) if (propia[k] != null && propia[k] !== '') r[k] = propia[k];
+  for (const k of CAMPOS_CM) r[k] = propia[k] === '' ? null : propia[k];
+  if (r.neto_dia == null) r.neto_dia = general.neto_dia;
   return r;
 }
 

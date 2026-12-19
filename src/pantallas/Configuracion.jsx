@@ -271,15 +271,22 @@ const TIPO_DE_CONCEPTO = { offshore: 'offshore', overlap: 'overlap', mob_demob: 
 /** Tarifario por día vigente a hoy: lo que paga el cliente y cómo se reparte (Company Man, Aequora, grossing up, TM). */
 function Tarifario({ ctx }) {
   const par = parametrosVigentes(ctx.parametros, ctx.hoy);
+  // Lo que cobra el Company Man a hoy: según la tarifa de cada persona activa de esa categoría.
+  const cobraCM = (tipo, cat) => {
+    const v = ctx.personal.filter((p) => p.activo !== false && p.categoria === cat).map((p) => tarifaCM(parametrosVigentes(ctx.parametros, ctx.hoy, p.id), tipo));
+    return v.length ? v : [tarifaCM(par, tipo)];
+  };
   const filas = CONCEPTOS.flatMap(([c, nc]) => CATEGORIAS.map(([cat, ncat]) => {
     const t = tarifaVigente(ctx.tarifas, c, cat, ctx.hoy);
     if (!t) return null;
     const cliente = t.tarifa == null ? null : Number(t.tarifa);
     if (!par) return { clave: `${c}|${cat}`, nc, ncat, cliente };
-    const neto = tarifaCM(par, TIPO_DE_CONCEPTO[c]);
+    const valores = cobraCM(TIPO_DE_CONCEPTO[c], cat);
+    const neto = Math.max(...valores);
+    const rango = Math.min(...valores) !== neto ? `${monto(Math.min(...valores))} a ${monto(neto)}` : null;
     const grossup = cat === 'extranjero' ? round2(neto * Number(par.grossup_extranjero)) : 0;
     const aequora = aequoraDia(par, TIPO_DE_CONCEPTO[c]);
-    return { clave: `${c}|${cat}`, nc, ncat, cliente, neto, grossup, margenAequora: round2(aequora - neto), aequora, tm: cliente == null ? null : round2(cliente - aequora - grossup) };
+    return { clave: `${c}|${cat}`, nc, ncat, cliente, neto, rango, grossup, margenAequora: round2(aequora - neto), aequora, tm: cliente == null ? null : round2(cliente - aequora - grossup) };
   })).filter(Boolean);
 
   return (
@@ -301,7 +308,7 @@ function Tarifario({ ctx }) {
               <tr key={f.clave}>
                 <td>{f.nc}</td><td>{f.ncat}</td>
                 <td className="num fuerte">{f.cliente == null ? 'según ocurrencia' : monto(f.cliente)}</td>
-                <td className="num">{monto(f.neto)}</td>
+                <td className="num">{f.rango ?? monto(f.neto)}</td>
                 <td className="num">{monto(f.aequora)}</td><td className="num">{monto(f.margenAequora)}</td>
                 <td className="num">{f.grossup ? monto(f.grossup) : '—'}</td>
                 <td className="num fuerte">{monto(f.tm)}</td>
@@ -313,7 +320,7 @@ function Tarifario({ ctx }) {
       <p className="ayuda">
         Se arma con las tablas de abajo. El Company Man cobra lo mismo sea local o extranjero; TM se lo paga directo por cuenta de Aequora y a Aequora le transfiere
         el margen (Aequora por día − Company Man). El grossing up de los extranjeros es un costo adicional de TM. Queda para TM = cliente − Aequora por día − grossing up
-        (los reembolsables y su fee van aparte). Mob y Demob se pagan igual.
+        (los reembolsables y su fee van aparte). Mob y Demob se pagan igual. Si los Company Man cobran distinto se muestra el rango y el resto se calcula con el mayor.
       </p>
     </section>
   );
@@ -322,6 +329,7 @@ function Tarifario({ ctx }) {
 export default function Configuracion({ ctx }) {
   const pid = ctx.proyecto.id;
   const hoyIso = ctx.hoy;
+  const ordenPersona = new Map(ctx.personal.map((x, i) => [x.id, i]));
   return (
     <>
       <Tarifario ctx={ctx} />
@@ -368,16 +376,35 @@ export default function Configuracion({ ctx }) {
       </section>
 
       <section>
-        <h3>Parámetros de pago (costo interno, no va al cliente)</h3>
+        <h3>Tarifa Company Man (costo interno, no va al cliente)</h3>
+        <TablaEditable
+          tabla="op_parametros_pago" alGuardar={() => ctx.recargar('parametros')} textoNueva="+ Nueva vigencia" borrable
+          filas={(ctx.parametros ?? []).filter((x) => x.persona_id).sort((x, y) => (ordenPersona.get(x.persona_id) ?? 0) - (ordenPersona.get(y.persona_id) ?? 0) || x.vigente_desde.localeCompare(y.vigente_desde))}
+          nueva={{ proyecto_id: pid, vigente_desde: hoyIso }}
+          columnas={[
+            { k: 'persona_id', nombre: 'Company Man', tipo: 'select', opciones: [['', 'Elegir…'], ...ctx.personal.map((x) => [x.id, x.nombre])], requerido: true },
+            { k: 'vigente_desde', nombre: 'Vigente desde', tipo: 'fecha', requerido: true },
+            { k: 'neto_dia', nombre: 'Offshore', tipo: 'numero', requerido: true },
+            { k: 'cm_overlap', nombre: 'Overlap', tipo: 'numero', placeholder: '= Offshore' },
+            { k: 'cm_mob_demob', nombre: 'Mob/Demob', tipo: 'numero', placeholder: '= Offshore' },
+            { k: 'cm_standby', nombre: 'Standby', tipo: 'numero', placeholder: '= Offshore' },
+            { k: 'notas', nombre: 'Notas', tipo: 'texto', ancho: 220 },
+          ]}
+        />
+        <p className="ayuda">
+          USD por día que cobra cada Company Man, sea local o extranjero. Al dar de alta un Company Man en Personal se le crean solas sus filas con la tarifa
+          de referencia; después se editan acá. Para cambiar una tarifa desde una fecha, agregá una nueva vigencia para esa persona (editar una fila cambia
+          también los días ya trabajados en su período). Un concepto vacío se paga igual que el Offshore.
+        </p>
+      </section>
+
+      <section>
+        <h3>Aequora y gross-up</h3>
         <TablaEditable
           tabla="op_parametros_pago" filas={(ctx.parametros ?? []).filter((x) => !x.persona_id)} alGuardar={() => ctx.recargar('parametros')} textoNueva="+ Nueva vigencia"
           nueva={{ proyecto_id: pid, vigente_desde: hoyIso }}
           columnas={[
             { k: 'vigente_desde', nombre: 'Vigente desde', tipo: 'fecha', requerido: true },
-            { k: 'neto_dia', nombre: 'CM Offshore', tipo: 'numero', requerido: true },
-            { k: 'cm_overlap', nombre: 'CM Overlap', tipo: 'numero', placeholder: '= Offshore' },
-            { k: 'cm_mob_demob', nombre: 'CM Mob/Demob', tipo: 'numero', placeholder: '= Offshore' },
-            { k: 'cm_standby', nombre: 'CM Standby', tipo: 'numero', placeholder: '= Offshore' },
             { k: 'aequora_dia_offshore', nombre: 'Aequora Offshore', tipo: 'numero' },
             { k: 'aequora_dia_overlap', nombre: 'Aequora Overlap', tipo: 'numero' },
             { k: 'aequora_dia_mob_demob', nombre: 'Aequora Mob/Demob', tipo: 'numero' },
@@ -386,22 +413,7 @@ export default function Configuracion({ ctx }) {
             { k: 'notas', nombre: 'Notas', tipo: 'texto', ancho: 220 },
           ]}
         />
-        <h4>Tarifa propia de un Company Man</h4>
-        <TablaEditable
-          tabla="op_parametros_pago" filas={(ctx.parametros ?? []).filter((x) => x.persona_id)} alGuardar={() => ctx.recargar('parametros')} textoNueva="+ Tarifa propia" borrable
-          nueva={{ proyecto_id: pid, vigente_desde: hoyIso }}
-          columnas={[
-            { k: 'persona_id', nombre: 'Company Man', tipo: 'select', opciones: [['', 'Elegir…'], ...ctx.personal.map((x) => [x.id, x.nombre])], requerido: true },
-            { k: 'vigente_desde', nombre: 'Vigente desde', tipo: 'fecha', requerido: true },
-            { k: 'neto_dia', nombre: 'CM Offshore', tipo: 'numero', placeholder: '= general' },
-            { k: 'cm_overlap', nombre: 'CM Overlap', tipo: 'numero', placeholder: '= general' },
-            { k: 'cm_mob_demob', nombre: 'CM Mob/Demob', tipo: 'numero', placeholder: '= general' },
-            { k: 'cm_standby', nombre: 'CM Standby', tipo: 'numero', placeholder: '= general' },
-            { k: 'notas', nombre: 'Notas', tipo: 'texto', ancho: 220 },
-          ]}
-        />
-        <p className="ayuda">Para quien cobra distinto que la tarifa general. Desde su fecha, reemplaza solo los conceptos que tengan valor; los vacíos siguen la tarifa general. Lo que cobra Aequora no cambia: la diferencia sale o entra en su margen.</p>
-        <p className="ayuda">CM = lo que cobra el Company Man por día, local o extranjero (vacío = igual que Offshore). Aequora = lo que cobra Aequora por día en total; TM le paga al Company Man y a Aequora la diferencia (vacío = CM + margen Aequora anterior). El gross-up va como fracción (0,417599 = 41,7599 %) y es un costo adicional de TM por los extranjeros.</p>
+        <p className="ayuda">Aequora = lo que cobra Aequora por día en total: TM le paga al Company Man y a Aequora la diferencia. El gross-up va como fracción (0,417599 = 41,7599 %) y es un costo adicional de TM por los extranjeros.</p>
       </section>
     </>
   );
