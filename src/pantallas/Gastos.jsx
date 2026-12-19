@@ -5,7 +5,7 @@ import { ITEMS, totalesReembolsables } from '../lib/calculo/reembolsables.js';
 import { EMPRESAS, aTrasladar, claveDeCosto } from '../lib/calculo/repartija.js';
 import { ESTADO_NOMBRE } from '../lib/calculo/seguimiento.js';
 import { filasResumen } from '../lib/proyecto.js';
-import { round2, sumar } from '../lib/calculo/fechas.js';
+import { sumar } from '../lib/calculo/fechas.js';
 import { abrir, borrarArchivo } from '../lib/archivos.js';
 import { FormReembolsable, SubirPdf } from './Reembolsables.jsx';
 import { FormCosto } from './Costos.jsx';
@@ -88,12 +88,21 @@ export default function Gastos({ ctx }) {
 
   const pend = buckets[0];
   const tPend = totalesReembolsables(pend.r, feePct);
+  const todos = [
+    ...ctx.reembolsables.map((x) => ({ tipo: 'r', x })),
+    ...(ctx.costos ?? []).map((x) => ({ tipo: 'c', x })),
+  ].sort((a, b) => a.x.fecha.localeCompare(b.x.fecha) || a.tipo.localeCompare(b.tipo));
+  const tTodos = totalesReembolsables(ctx.reembolsables, feePct);
+  const certVmos = (r) => {
+    const c = r.certificado_id ? certs.get(r.certificado_id) : null;
+    return c ? <>N.º {c.numero}<div className="ayuda">{ESTADO_NOMBRE[c.estado]}</div></> : <span className="chip alerta">Sin certificar</span>;
+  };
 
   return (
     <section>
       <div className="kpis">
         <div className="kpi"><span className="etiqueta">Reembolsables sin certificar</span><span className="kpi-valor mono">USD {monto(tPend.usd)}</span><span className="ayuda">{pend.r.length} comprobante{pend.r.length === 1 ? '' : 's'} · con fee USD {monto(tPend.total)}</span></div>
-        {ctx.editor && <div className="kpi"><span className="etiqueta">Costos internos del período en curso</span><span className="kpi-valor mono">USD {monto(sumar(pend.c, (c) => c.importe_usd))}</span><span className="ayuda">{pend.c.length} comprobante{pend.c.length === 1 ? '' : 's'}</span></div>}
+        {ctx.editor && <div className="kpi"><span className="etiqueta">Costos internos</span><span className="kpi-valor mono">USD {monto(sumar(ctx.costos ?? [], (c) => c.importe_usd))}</span><span className="ayuda">{(ctx.costos ?? []).length} comprobante{(ctx.costos ?? []).length === 1 ? '' : 's'} · no se certifican</span></div>}
         {ctx.editor && !editando && (
           <div className="kpi-accion fila-botones">
             <button onClick={() => setEditando({ tipo: 'r', fila: {} })}>+ Reembolsable</button>
@@ -104,30 +113,23 @@ export default function Gastos({ ctx }) {
       {editando?.tipo === 'r' && <FormReembolsable key={editando.fila.id ?? 'nuevo-r'} ctx={ctx} inicial={editando.fila} alCerrar={() => setEditando(null)} />}
       {editando?.tipo === 'c' && <FormCosto key={editando.fila.id ?? 'nuevo-c'} ctx={ctx} inicial={editando.fila} alCerrar={() => setEditando(null)} />}
 
-      {buckets.filter((b) => b.clave === PROXIMO || b.r.length || b.c.length).map((b) => {
-        const t = totalesReembolsables(b.r, feePct);
-        const cruzados = b.c.filter((c) => c.pagado_por !== c.a_cargo_de);
-        const deAequora = sumar(b.r.filter((r) => r.pagado_por === 'aequora'), (r) => r.importe_usd);
-        return (
-          <div key={b.clave} className="grupo-reemb">
-            <h3>
-              {b.cert ? `Cert. N.º ${b.cert.numero}` : 'Próximo certificado'}{' '}
-              <span className="ayuda">{b.cert ? `${fecha(b.cert.desde)} al ${fecha(b.cert.hasta)} · ${ESTADO_NOMBRE[b.cert.estado]}` : 'reembolsables sin certificar y costos del período en curso'}</span>
-            </h3>
-            {!b.r.length && !b.c.length ? <div className="vacio">Sin gastos.</div> : (
-              <div className="tabla-scroll">
-                <table className="tabla">
-                  <thead>
-                    <tr>
-                      <th>Fecha</th><th>Clasificación</th><th>Proveedor / comprobante</th><th>Concepto</th>
-                      <th className="num">Neto</th><th className="num">TC</th><th className="num">USD</th>
-                      <th>Lo pagó</th><th>Le corresponde a</th><th>PDF</th><th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {b.r.map((r) => (
+      {!todos.length ? <div className="vacio">Todavía no hay gastos cargados.</div> : (
+        <div className="tabla-scroll">
+          <table className="tabla">
+            <thead>
+              <tr>
+                <th>Fecha</th><th>Certificado VMOS</th><th>Clasificación</th><th>Proveedor / comprobante</th><th>Concepto</th>
+                <th className="num">Neto</th><th className="num">TC</th><th className="num">USD</th>
+                <th>Lo pagó</th><th>Le corresponde a</th><th>PDF</th><th />
+              </tr>
+            </thead>
+            <tbody>
+              {todos.map(({ tipo, x }) => {
+                const r = x; const c = x;
+                return tipo === 'r' ? (
                       <tr key={`r${r.id}`}>
                         <td>{fecha(r.fecha)}</td>
+                        <td>{certVmos(r)}</td>
                         <td><span className="chip">Reembolsable {r.item}</span><div className="ayuda">{ITEMS[r.item]}</div></td>
                         <td>{r.proveedor}<div className="ayuda mono">{r.tipo_comprobante} {r.numero}</div></td>
                         <td className="una-linea">{r.concepto}{(r.personas ?? []).length > 0 && <div className="ayuda">{r.personas.map((id) => nombres.get(id) ?? '?').join(' / ')}</div>}</td>
@@ -152,11 +154,11 @@ export default function Gastos({ ctx }) {
                           </>}
                         </td>
                       </tr>
-                    ))}
-                    {b.c.map((c) => (
+              ) : (
                       <tr key={`c${c.id}`}>
                         <td>{fecha(c.fecha)}</td>
-                        <td><span className="chip alerta">Costo interno</span>{c.certificado_id ? '' : <div className="ayuda">por fecha</div>}</td>
+                        <td className="ayuda">—</td>
+                        <td><span className="chip alerta">Costo interno</span></td>
                         <td>{c.proveedor}<div className="ayuda mono">{c.comprobante}</div></td>
                         <td className="una-linea">{c.concepto}{c.notas && <div className="ayuda">{c.notas}</div>}</td>
                         <td className="num">{c.moneda} {monto(c.importe)}</td>
@@ -179,24 +181,20 @@ export default function Gastos({ ctx }) {
                           </>}
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            <div className="totales-bucket">
-              <span>Reembolsables: <strong>USD {monto(t.usd)}</strong> + fee {pct(feePct)} {monto(t.fee)} = <strong>{monto(t.total)}</strong> a facturar al cliente</span>
-              {deAequora > 0 && <span>De esos, pagó Aequora: USD {monto(deAequora)} (TM se los devuelve)</span>}
-              {ctx.editor && b.c.length > 0 && <span>Costos internos: <strong>USD {monto(sumar(b.c, (c) => c.importe_usd))}</strong></span>}
-              {ctx.editor && cruzados.length > 0 && <span>Traslado neto a Aequora: USD {monto(round2(sumar(cruzados.filter((c) => c.pagado_por === 'aequora'), aTrasladar) - sumar(cruzados.filter((c) => c.pagado_por === 'tm'), aTrasladar)))}</span>}
-            </div>
-          </div>
-        );
-      })}
+              );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="totales-bucket">
+        <span>Reembolsables: <strong>USD {monto(tTodos.usd)}</strong> + fee {pct(feePct)} {monto(tTodos.fee)} = <strong>{monto(tTodos.total)}</strong> a facturar al cliente</span>
+        {ctx.editor && (ctx.costos ?? []).length > 0 && <span>Costos internos: <strong>USD {monto(sumar(ctx.costos, (c) => c.importe_usd))}</strong></span>}
+      </div>
       <p className="ayuda">
         Reembolsable: se le factura al cliente neto de IVA en USD (BNA divisa vendedor de su fecha) más el fee de {pct(feePct)}; entra en el próximo certificado (al certificar podés dejarlo para el siguiente).
         Si lo pagó Aequora, TM se lo devuelve al costo y el fee queda para TM.
-        Costo interno: no se factura; se imputa al certificado de su fecha (o al que elijas) y, si lo pagó una empresa y le correspondía a la otra, se traslada en la repartija con el recargo que elijas.
+        Costo interno: no se certifica ni se factura; si lo pagó una empresa y le correspondía a la otra, se traslada en la repartija con el recargo que elijas.
       </p>
     </section>
   );
