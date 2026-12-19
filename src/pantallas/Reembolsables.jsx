@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase.js';
 import { aNumero, fecha, mensajeError, monto, pct, tc as fTc } from '../lib/formato.js';
 import { ITEMS, buscarDuplicado, convertir, totalesReembolsables } from '../lib/calculo/reembolsables.js';
 import { abrir, borrarArchivo, rutaArchivo, subir } from '../lib/archivos.js';
+import { ESTADO_NOMBRE } from '../lib/calculo/seguimiento.js';
 
 const TIPOS_COMPROBANTE = ['FC A', 'FC B', 'FC C', 'FC E', 'NC A', 'NC B', 'Ticket', 'Otro'];
 const vacio = () => ({ fecha: '', proveedor: '', proveedor_cuit: '', tipo_comprobante: 'FC A', numero: '', item: 'R1', personas: [], concepto: '', neto_ars: '', iva_ars: '', total_ars: '', tc_manual: false, tc: '' });
@@ -138,56 +139,19 @@ function SubirPdf({ ctx, r }) {
   );
 }
 
-export default function Reembolsables({ ctx }) {
-  const [editando, setEditando] = useState(null);
-  const [filtro, setFiltro] = useState('pendientes');
-  const certs = useMemo(() => new Map(ctx.certificados.map((c) => [c.id, c])), [ctx.certificados]);
-  const nombres = useMemo(() => new Map(ctx.personal.map((p) => [p.id, p.nombre])), [ctx.personal]);
-  const lista = ctx.reembolsables.filter((r) => filtro === 'todos' || (filtro === 'pendientes' ? !r.certificado_id : r.certificado_id === filtro));
-  const pend = ctx.reembolsables.filter((r) => !r.certificado_id);
-  const tPend = totalesReembolsables(pend, ctx.proyecto.fee_pct);
-  const tLista = totalesReembolsables(lista, ctx.proyecto.fee_pct);
-  const congelado = (r) => r.certificado_id && certs.get(r.certificado_id)?.estado !== 'borrador';
-
-  async function borrar(r) {
-    if (!confirm(`¿Borrar ${r.tipo_comprobante} ${r.numero} de ${r.proveedor}? No se puede deshacer.`)) return;
-    try {
-      const d = await supabase.from('op_reembolsables').delete().eq('id', r.id);
-      if (d.error) throw d.error;
-      if (r.archivo_ruta) await borrarArchivo(r.archivo_ruta).catch(() => {});
-      await ctx.recargar('reembolsables');
-    } catch (e) {
-      alert(`No se pudo borrar: ${mensajeError(e)}`);
-    }
-  }
-
+/** Tabla de comprobantes de un grupo (sin certificar o un certificado), con sus totales. */
+function Grupo({ ctx, titulo, subtitulo, lista, nombres, congelado, setEditando, borrar }) {
+  const t = totalesReembolsables(lista, ctx.proyecto.fee_pct);
   return (
-    <section>
-      <div className="kpis">
-        <div className="kpi"><span className="etiqueta">Sin certificar · netos</span><span className="kpi-valor mono">USD {monto(tPend.usd)}</span><span className="ayuda">{pend.length} comprobante{pend.length === 1 ? '' : 's'} · ARS {monto(tPend.netoArs)}</span></div>
-        <div className="kpi"><span className="etiqueta">Fee TM {pct(ctx.proyecto.fee_pct)}</span><span className="kpi-valor mono">USD {monto(tPend.fee)}</span></div>
-        <div className="kpi fuerte"><span className="etiqueta">Reembolsables + fee a certificar</span><span className="kpi-valor mono">USD {monto(tPend.total)}</span></div>
-      </div>
-
-      <div className="encabezado bloque">
-        <label>Mostrar
-          <select value={filtro} onChange={(e) => setFiltro(e.target.value)}>
-            <option value="pendientes">Sin certificar</option>
-            <option value="todos">Todos</option>
-            {ctx.certificados.map((c) => <option key={c.id} value={c.id}>Cert. N.º {c.numero}</option>)}
-          </select>
-        </label>
-        {ctx.editor && !editando && <button onClick={() => setEditando({})}>+ Comprobante</button>}
-      </div>
-      {editando && <Formulario key={editando.id ?? 'nuevo'} ctx={ctx} inicial={editando} alCerrar={() => setEditando(null)} />}
-
-      {!lista.length ? <div className="vacio">No hay comprobantes en esta vista.</div> : (
+    <div className="grupo-reemb">
+      <h3>{titulo} {subtitulo && <span className="ayuda">{subtitulo}</span>}</h3>
+      {!lista.length ? <div className="vacio">No hay comprobantes.</div> : (
         <div className="tabla-scroll">
           <table className="tabla">
             <thead>
               <tr>
                 <th>Fecha</th><th>Proveedor</th><th>Comprobante</th><th>Ítem</th><th>Company Man</th><th>Concepto</th>
-                <th className="num">Neto ARS</th><th className="num">IVA ARS</th><th className="num">TC BNA</th><th className="num">Neto USD</th><th>Cert.</th><th>PDF</th><th />
+                <th className="num">Neto ARS</th><th className="num">IVA ARS</th><th className="num">TC BNA</th><th className="num">Neto USD</th><th>PDF</th><th />
               </tr>
             </thead>
             <tbody>
@@ -203,7 +167,6 @@ export default function Reembolsables({ ctx }) {
                   <td className="num">{monto(r.iva_ars)}</td>
                   <td className="num">{fTc(r.tc)}{r.tc_fecha && r.tc_fecha !== r.fecha && <div className="ayuda">del {fecha(r.tc_fecha)}</div>}{r.tc_manual && <div className="ayuda">manual</div>}</td>
                   <td className="num fuerte">{monto(r.importe_usd)}</td>
-                  <td>{r.certificado_id ? <span className="chip">N.º {certs.get(r.certificado_id)?.numero ?? '?'}</span> : ''}</td>
                   <td className="adjuntos">
                     {r.archivo_ruta ? <button className="enlace" onClick={() => abrir(r.archivo_ruta)}>📎 Ver</button> : <span className="rojo ayuda">Falta</span>}
                     {ctx.editor && <SubirPdf ctx={ctx} r={r} />}
@@ -218,21 +181,65 @@ export default function Reembolsables({ ctx }) {
               ))}
               <tr className="subtotal">
                 <td colSpan={6}>Total netos de IVA</td>
-                <td className="num">{monto(tLista.netoArs)}</td><td /><td />
-                <td className="num">{monto(tLista.usd)}</td><td colSpan={3} />
+                <td className="num">{monto(t.netoArs)}</td><td /><td />
+                <td className="num">{monto(t.usd)}</td><td colSpan={2} />
               </tr>
               <tr className="subtotal">
                 <td colSpan={9}>Fee Terra Mare {pct(ctx.proyecto.fee_pct)} sobre reembolsables netos de IVA</td>
-                <td className="num">{monto(tLista.fee)}</td><td colSpan={3} />
+                <td className="num">{monto(t.fee)}</td><td colSpan={2} />
               </tr>
               <tr className="total">
                 <td colSpan={9}>Total reembolsables + fee</td>
-                <td className="num">{monto(tLista.total)}</td><td colSpan={3} />
+                <td className="num">{monto(t.total)}</td><td colSpan={2} />
               </tr>
             </tbody>
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+export default function Reembolsables({ ctx }) {
+  const [editando, setEditando] = useState(null);
+  const certs = useMemo(() => new Map(ctx.certificados.map((c) => [c.id, c])), [ctx.certificados]);
+  const nombres = useMemo(() => new Map(ctx.personal.map((p) => [p.id, p.nombre])), [ctx.personal]);
+  const pend = ctx.reembolsables.filter((r) => !r.certificado_id);
+  const tPend = totalesReembolsables(pend, ctx.proyecto.fee_pct);
+  const congelado = (r) => r.certificado_id && certs.get(r.certificado_id)?.estado !== 'borrador';
+  // Un grupo por certificado, el más reciente arriba.
+  const porCert = [...ctx.certificados].sort((a, b) => b.numero - a.numero)
+    .map((c) => ({ c, lista: ctx.reembolsables.filter((r) => r.certificado_id === c.id) }));
+
+  async function borrar(r) {
+    if (!confirm(`¿Borrar ${r.tipo_comprobante} ${r.numero} de ${r.proveedor}? No se puede deshacer.`)) return;
+    try {
+      const d = await supabase.from('op_reembolsables').delete().eq('id', r.id);
+      if (d.error) throw d.error;
+      if (r.archivo_ruta) await borrarArchivo(r.archivo_ruta).catch(() => {});
+      await ctx.recargar('reembolsables');
+    } catch (e) {
+      alert(`No se pudo borrar: ${mensajeError(e)}`);
+    }
+  }
+  const comunes = { ctx, nombres, congelado, setEditando, borrar };
+
+  return (
+    <section>
+      <div className="kpis">
+        <div className="kpi"><span className="etiqueta">Sin certificar · netos</span><span className="kpi-valor mono">USD {monto(tPend.usd)}</span><span className="ayuda">{pend.length} comprobante{pend.length === 1 ? '' : 's'} · ARS {monto(tPend.netoArs)}</span></div>
+        <div className="kpi"><span className="etiqueta">Fee TM {pct(ctx.proyecto.fee_pct)}</span><span className="kpi-valor mono">USD {monto(tPend.fee)}</span></div>
+        <div className="kpi fuerte"><span className="etiqueta">Reembolsables + fee a certificar</span><span className="kpi-valor mono">USD {monto(tPend.total)}</span></div>
+        {ctx.editor && !editando && <div className="kpi-accion"><button onClick={() => setEditando({})}>+ Comprobante</button></div>}
+      </div>
+      {editando && <Formulario key={editando.id ?? 'nuevo'} ctx={ctx} inicial={editando} alCerrar={() => setEditando(null)} />}
+
+      <Grupo {...comunes} titulo="Sin certificar" subtitulo="entran en el próximo certificado" lista={pend} />
+      {porCert.map(({ c, lista }) => (
+        <Grupo key={c.id} {...comunes} lista={lista}
+          titulo={`Cert. N.º ${c.numero}`}
+          subtitulo={`${fecha(c.desde)} al ${fecha(c.hasta)} · ${ESTADO_NOMBRE[c.estado]}${c.total_reembolsables != null ? ` · certificado USD ${monto(Number(c.total_reembolsables) + Number(c.fee ?? 0))} con fee` : ''}`} />
+      ))}
       <p className="ayuda">Se certifican netos de IVA y en USD: cada comprobante al BNA divisa vendedor de su fecha (o del último día hábil anterior), ROUND(neto / TC, 2). El fee es ROUND(total USD × {pct(ctx.proyecto.fee_pct)}, 2).</p>
     </section>
   );

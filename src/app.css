@@ -231,3 +231,11 @@ div.acciones{ display:flex; gap:6px; flex-wrap:nowrap; align-items:center; }
 tr.elegido td{ background:var(--tm-blue-050); }
 .mes-cal{ margin:18px 0 28px; }
 .mes-cal .titulo-mes{ display:flex; align-items:baseline; gap:12px; margin:0 0 8px; }
+.grupo-reemb{ margin:22px 0; }
+.grupo-reemb h3{ display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+.kpi-accion{ display:flex; align-items:flex-end; margin-left:auto; }
+table.repartija td:first-child{ min-width:320px; }
+table.repartija .signo{ display:inline-block; width:18px; color:var(--text-muted, #777); }
+table.repartija tr.grupo td{ border-top:2px solid var(--border-subtle); }
+table.repartija tr.fuerte td{ font-weight:600; }
+table.repartija tr.alerta td{ color:#9a5b00; }

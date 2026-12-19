@@ -9,12 +9,16 @@ import Reembolsables from './Reembolsables.jsx';
 import TipoCambio from './TipoCambio.jsx';
 import Certificados from './Certificados.jsx';
 import Configuracion from './Configuracion.jsx';
+import Costos from './Costos.jsx';
+import Cashflow from './Cashflow.jsx';
 
 const PESTANAS = [
   ['resumen', 'Resumen'],
   ['calendario', 'Calendario'],
   ['movimientos', 'Movimientos'],
   ['reembolsables', 'Reembolsables'],
+  ['costos', 'Costos internos'],
+  ['cashflow', 'Repartija y cashflow'],
   ['tc', 'Tipo de cambio'],
   ['certificados', 'Certificados'],
   ['config', 'Configuración'],
@@ -27,6 +31,8 @@ const lectores = (id, proyecto, editor) => ({
   reembolsables: () => supabase.from('op_reembolsables').select('*').eq('proyecto_id', id).order('fecha'),
   certificados: () => supabase.from('op_certificados').select('*').eq('proyecto_id', id).order('numero'),
   parametros: () => (editor ? supabase.from('op_parametros_pago').select('*').eq('proyecto_id', id).order('vigente_desde') : Promise.resolve({ data: null, error: null })),
+  costos: () => (editor ? supabase.from('op_costos').select('*').eq('proyecto_id', id).order('fecha') : Promise.resolve({ data: [], error: null })),
+  pagos: () => (editor ? supabase.from('op_pagos').select('*').eq('proyecto_id', id) : Promise.resolve({ data: [], error: null })),
   serie: () => supabase.from('serie_usd').select('fecha, valor').gte('fecha', desdeSerie(proyecto)).order('fecha'),
 });
 
@@ -75,7 +81,7 @@ export default function Proyecto({ id, pestana, editor }) {
   if (proyecto === null) return <><a className="volver" href="#/">← Proyectos</a><p className="aviso">No existe el proyecto o no tenés acceso.</p></>;
   if (!ctx) return <p className="aviso">Cargando…</p>;
 
-  const visibles = PESTANAS.filter(([k]) => k !== 'config' || editor);
+  const visibles = PESTANAS.filter(([k]) => !['config', 'costos', 'cashflow'].includes(k) || editor);
   const actual = visibles.some(([k]) => k === pestana) ? pestana : 'resumen';
   return (
     <>
@@ -105,6 +111,8 @@ export default function Proyecto({ id, pestana, editor }) {
       {actual === 'reembolsables' && <Reembolsables ctx={ctx} />}
       {actual === 'tc' && <TipoCambio ctx={ctx} />}
       {actual === 'certificados' && <Certificados ctx={ctx} />}
+      {actual === 'costos' && <Costos ctx={ctx} />}
+      {actual === 'cashflow' && <Cashflow ctx={ctx} />}
       {actual === 'config' && <Configuracion ctx={ctx} />}
     </>
   );

@@ -1,0 +1,53 @@
+// Números inventados: repartija TM / Aequora y cashflow.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { aTrasladar, cashflow, claveDeCosto, repartija } from '../src/lib/calculo/repartija.js';
+
+// 10 días Offshore de un local y 2 de Mob de un extranjero; neto 100/día, Aequora +50 Offshore / +20 Mob.
+const fila = {
+  clave: 'c1', desde: '2030-01-01', hasta: '2030-01-31',
+  certificado: { id: 'c1', numero: 1, hes_total: 5000, cobro_estimado: '2030-03-04' },
+  totales: { tarifados: 4600, reembolsables: 300, fee: 45, total: 4945 },
+  economia: {
+    costos: [
+      { neto: 1000, aequora: 500, retencion: 0 },
+      { neto: 200, aequora: 40, retencion: 80 },
+    ],
+    personas: [
+      { persona_id: 'p1', nombre: 'Local', neto: 1000, retencion: 0 },
+      { persona_id: 'p2', nombre: 'Exterior', neto: 200, retencion: 80 },
+    ],
+  },
+};
+
+test('sin costos: Aequora cobra neto + margen y TM le paga el neto al CM', () => {
+  const r = repartija(fila);
+  assert.equal(r.aequoraBruto, 1740);
+  assert.equal(r.aPagarAequora, 540);
+  assert.equal(r.margenTM, 5000 - 300 - 1200 - 540);
+  assert.equal(r.margenTMConRetencion, r.margenTM - 80);
+});
+
+test('costos cruzados con recargo', () => {
+  const costos = [
+    { pagado_por: 'tm', a_cargo_de: 'aequora', importe_usd: 100, recargo_pct: 0.1 },
+    { pagado_por: 'aequora', a_cargo_de: 'tm', importe_usd: 50, recargo_pct: 0 },
+    { pagado_por: 'tm', a_cargo_de: 'tm', importe_usd: 30, recargo_pct: 0 },
+  ];
+  assert.equal(aTrasladar(costos[0]), 110);
+  const r = repartija(fila, costos);
+  assert.equal(r.aPagarAequora, 540 - 110 + 50);
+  assert.equal(r.costosTM, 130);
+  assert.equal(r.resultadoAequora, 480 - 50);
+  assert.equal(r.margenTM, 5000 - 300 - 1200 - 480 - 130);
+});
+
+test('imputación por fecha y cashflow con saldo', () => {
+  assert.equal(claveDeCosto({ fecha: '2030-01-15' }, [fila]), 'c1');
+  assert.equal(claveDeCosto({ fecha: '2030-02-15', certificado_id: 'c1' }, [fila]), 'c1');
+  const pagos = [{ certificado_id: 'c1', beneficiario: 'aequora', persona_id: null, importe_usd: 500, fecha_estimada: '2030-03-10' }];
+  const m = cashflow({ filas: [fila], costos: [], reembolsables: [{ id: 'r', fecha: '2030-01-05', importe_usd: 300, proveedor: 'X', item: 'R1' }], pagos });
+  assert.deepEqual(m.map((x) => x.fecha), ['2030-01-05', '2030-03-04', '2030-03-10', null, null, null]);
+  assert.equal(m.find((x) => x.tipo === 'aequora').importe, -500);
+  assert.equal(m.at(-1).saldo, 5000 - 300 - 500 - 1000 - 200 - 80);
+});
