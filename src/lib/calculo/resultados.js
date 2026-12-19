@@ -95,3 +95,23 @@ export function resultadoTM(filas, tarifas, costos, reembolsables, pctGrossup) {
   const total = Object.fromEntries(['ingresoTM', 'fee', 'grossup', 'grossupTM', 'gastos', 'resultado'].map((k) => [k, sumar(columnas, (c) => c[k])]));
   return { columnas, total };
 }
+
+/**
+ * Resultado de Aequoramarine por certificado, en 5 líneas: lo que cobra por los días (tarifa Aequora),
+ * los Company Man (TM los paga por su cuenta), su parte del grossing up (100 − pct %), gastos netos
+ * (costos que le corresponden, netos de lo que pagó por TM) y resultado.
+ */
+export function resultadoAequora(filas, tarifas, costos, reembolsables, pctGrossupTM) {
+  const r = repartijas(filas, costos ?? [], reembolsables ?? []);
+  const pct = pctGrossupTM == null || pctGrossupTM === '' ? null : 1 - Number(pctGrossupTM) / 100;
+  const columnas = r.map((x) => {
+    const grossup = sumar(porPersonaConcepto([x.fila], tarifas), (y) => y.grossup);
+    const tarifa = round2(x.aequoraBruto);
+    const cm = round2(x.pagoCM);
+    const grossupAequora = pct == null ? 0 : round2(grossup * pct);
+    const gastos = round2(tarifa - cm - x.resultadoAequora);
+    return { fila: x.fila, tarifa, cm, grossupAequora, gastos, resultado: round2(tarifa - cm + grossupAequora - gastos) };
+  });
+  const total = Object.fromEntries(['tarifa', 'cm', 'grossupAequora', 'gastos', 'resultado'].map((k) => [k, sumar(columnas, (c) => c[k])]));
+  return { columnas, total };
+}

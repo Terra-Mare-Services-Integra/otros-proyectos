@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { monto, nombreMes } from '../lib/formato.js';
 import { filasResumen } from '../lib/proyecto.js';
-import { resultadoTM } from '../lib/calculo/resultados.js';
+import { resultadoAequora, resultadoTM } from '../lib/calculo/resultados.js';
 
 const nombreFila = (f) => (f.certificado ? `Cert. N.º ${f.certificado.numero}` : 'En curso');
 const mayuscula = (t) => t.replace(/^./, (l) => l.toUpperCase());
@@ -47,36 +47,16 @@ function EstadoCobro({ filas }) {
   );
 }
 
-/** Resumen para management: el resultado de Terra Mare en 5 líneas, total y por certificado. */
-export default function Resumen({ ctx }) {
-  const filas = useMemo(() => filasResumen(ctx, ctx.hoy), [ctx]);
-  const pct = ctx.proyecto.datos?.grossup_tm_pct;
-  const res = useMemo(
-    () => (ctx.parametros?.length ? resultadoTM(filas, ctx.tarifas, ctx.costos, ctx.reembolsables, pct) : null),
-    [filas, ctx.parametros, ctx.tarifas, ctx.costos, ctx.reembolsables, pct],
-  );
-
-  if (!filas.length) return <div className="vacio">Todavía no hay días ni comprobantes cargados.</div>;
-  if (!res) return <EstadoCobro filas={filas} />;
-
-  const sinDefinir = pct == null || pct === '';
-  const LINEAS = [
-    ['ingresoTM', '1. Ingreso TM', 'Margen sobre la tarifa de Aequora por los días'],
-    ['fee', '2. Ingreso reembolsables', 'Fee del 15 % sobre los reembolsables'],
-    ['grossupTM', '3. Ingreso grossing up', sinDefinir ? `A definir en Cashflow (USD ${monto(res.total.grossup)} a dividir)` : `${pct} % de lo que paga VMOS por los extranjeros`],
-    ['gastos', '4. Gastos', 'Costos internos de TM'],
-    ['resultado', '5. Resultado', 'Antes de IIBB, impuesto a débitos y créditos y estructura'],
-  ];
+/** Cinco tarjetas con el total y la misma apertura por mes. `negativos` = claves que se muestran restando. */
+function Slide({ titulo, lineas, res, negativos }) {
   const cols = [...res.columnas].reverse();
-  const valor = (k, c) => (k === 'gastos' ? -c[k] || 0 : c[k]);
-
+  const valor = (k, c) => (negativos.includes(k) ? -c[k] || 0 : c[k]);
   return (
     <>
-      <EstadoCobro filas={filas} />
       <section>
-        <h3>Resultado Terra Mare (USD, todo el proyecto)</h3>
+        <h3>{titulo} (USD, todo el proyecto)</h3>
         <div className="kpis-tm">
-          {LINEAS.map(([k, n, ayuda]) => (
+          {lineas.map(([k, n, ayuda]) => (
             <div key={k} className={`kpi-tm ${k === 'resultado' ? 'kpi-resultado' : ''}`}>
               <div className="kpi-tm-nombre">{n}</div>
               <div className="kpi-tm-valor">{monto(valor(k, res.total))}</div>
@@ -85,9 +65,8 @@ export default function Resumen({ ctx }) {
           ))}
         </div>
       </section>
-
       <section>
-        <h3>Por mes</h3>
+        <h3>{titulo} por mes</h3>
         <div className="tabla-scroll">
           <table className="tabla repartija">
             <thead>
@@ -98,7 +77,7 @@ export default function Resumen({ ctx }) {
               </tr>
             </thead>
             <tbody>
-              {LINEAS.map(([k, n]) => (
+              {lineas.map(([k, n]) => (
                 <tr key={k} className={k === 'resultado' ? 'total' : ''}>
                   <td>{n}</td>
                   {cols.map((c) => <td key={c.fila.clave} className="num">{monto(valor(k, c))}</td>)}
@@ -108,8 +87,55 @@ export default function Resumen({ ctx }) {
             </tbody>
           </table>
         </div>
-        <p className="ayuda">USD sin IVA. "En curso" = lo cargado después del último certificado, hasta hoy. El detalle por persona y concepto está en Cashflow.</p>
       </section>
+    </>
+  );
+}
+
+/** Resumen para management: estado del proyecto y el resultado de Terra Mare y de Aequoramarine en 5 líneas. */
+export default function Resumen({ ctx }) {
+  const [vista, setVista] = useState('tm');
+  const filas = useMemo(() => filasResumen(ctx, ctx.hoy), [ctx]);
+  const pct = ctx.proyecto.datos?.grossup_tm_pct;
+  const res = useMemo(() => {
+    if (!ctx.parametros?.length) return null;
+    return {
+      tm: resultadoTM(filas, ctx.tarifas, ctx.costos, ctx.reembolsables, pct),
+      aequora: resultadoAequora(filas, ctx.tarifas, ctx.costos, ctx.reembolsables, pct),
+    };
+  }, [filas, ctx.parametros, ctx.tarifas, ctx.costos, ctx.reembolsables, pct]);
+
+  if (!filas.length) return <div className="vacio">Todavía no hay días ni comprobantes cargados.</div>;
+  if (!res) return <EstadoCobro filas={filas} />;
+
+  const sinDefinir = pct == null || pct === '';
+  const aDividir = `A definir en Cashflow (USD ${monto(res.tm.total.grossup)} a dividir)`;
+  const TM = [
+    ['ingresoTM', '1. Ingreso TM', 'Margen sobre la tarifa de Aequora por los días'],
+    ['fee', '2. Ingreso reembolsables', 'Fee del 15 % sobre los reembolsables'],
+    ['grossupTM', '3. Ingreso grossing up', sinDefinir ? aDividir : `${pct} % de lo que paga VMOS por los extranjeros`],
+    ['gastos', '4. Gastos', 'Costos internos de TM'],
+    ['resultado', '5. Resultado', 'Antes de IIBB, impuesto a débitos y créditos y estructura'],
+  ];
+  const AQ = [
+    ['tarifa', '1. Ingreso Aequoramarine', 'Tarifa de Aequora por los días'],
+    ['cm', '2. Company Man', 'Los paga TM por cuenta de Aequora'],
+    ['grossupAequora', '3. Ingreso grossing up', sinDefinir ? aDividir : `${Math.round((100 - Number(pct)) * 100) / 100} % de lo que paga VMOS por los extranjeros`],
+    ['gastos', '4. Gastos', 'Costos que le corresponden a Aequora, netos'],
+    ['resultado', '5. Resultado', 'Lo que gana Aequoramarine'],
+  ];
+
+  return (
+    <>
+      <EstadoCobro filas={filas} />
+      <div className="selector-vista">
+        <button type="button" className={vista === 'tm' ? 'activa' : ''} onClick={() => setVista('tm')}>Terra Mare</button>
+        <button type="button" className={vista === 'aequora' ? 'activa' : ''} onClick={() => setVista('aequora')}>Aequoramarine</button>
+      </div>
+      {vista === 'tm'
+        ? <Slide titulo="Resultado Terra Mare" lineas={TM} res={res.tm} negativos={['gastos']} />
+        : <Slide titulo="Resultado Aequoramarine" lineas={AQ} res={res.aequora} negativos={['cm', 'gastos']} />}
+      <p className="ayuda">USD sin IVA. "En curso" = lo cargado después del último certificado, hasta hoy. El detalle por persona y concepto está en Cashflow.</p>
     </>
   );
 }

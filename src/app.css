@@ -311,3 +311,6 @@ table.tarifas-cm input.celda{ width:110px; }
 .punto{ display:inline-block; width:10px; height:10px; border-radius:50%; }
 .division-gu{ display:flex; gap:28px; align-items:flex-end; flex-wrap:wrap; border:1px solid #d9e0ea; padding:12px 16px; background:#fff; max-width:820px; }
 .division-gu > div, .division-gu > label{ font-size:12px; font-weight:600; color:#4a5568; }
+.selector-vista{ display:inline-flex; border:1px solid #c9d2df; margin:20px 0 0; }
+.selector-vista button{ background:#fff; border:0; padding:8px 18px; font-weight:600; color:#4a5568; cursor:pointer; }
+.selector-vista button.activa{ background:var(--tm-blue-deep, #1d3557); color:#fff; }
