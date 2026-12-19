@@ -1,13 +1,13 @@
 // Formato es-AR: punto de miles, coma decimal. Fechas dd/mm/aaaa.
 const f2 = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const f4 = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const f4 = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const f0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
 
 const vacio = (v) => v == null || v === '' || !Number.isFinite(Number(v));
 
 /** 12.345,67 (siempre 2 decimales). */
 export const monto = (v) => (vacio(v) ? '—' : f2.format(Number(v)));
-/** Tipo de cambio: hasta 4 decimales (1.529,5). */
+/** Tipo de cambio: 2 decimales. */
 export const tc = (v) => (vacio(v) ? '—' : f4.format(Number(v)));
 /** Cantidades: sin decimales si son enteras. */
 export const cantidad = (v) => (vacio(v) ? '—' : f0.format(Number(v)));

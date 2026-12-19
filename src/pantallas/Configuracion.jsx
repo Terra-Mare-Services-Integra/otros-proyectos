@@ -5,7 +5,6 @@ import { tarifaVigente } from '../lib/calculo/certificacion.js';
 import { aequoraDia, parametrosVigentes, tarifaCM } from '../lib/calculo/costos.js';
 import { round2 } from '../lib/calculo/fechas.js';
 import { rutaArchivo, subir, urlFirmada, borrarArchivo } from '../lib/archivos.js';
-import TablaEditable from '../componentes/TablaEditable.jsx';
 import { abrir } from '../lib/archivos.js';
 import { opcionesXubio } from '../lib/xubio.js';
 
@@ -326,49 +325,150 @@ function Tarifario({ ctx }) {
   );
 }
 
+/** Número con hasta 2 decimales, para mostrar en un input ("1520", "2154,75"). */
+const aCampo = (v) => (v == null || v === '' ? '' : String(round2(Number(v))).replace('.', ','));
+
+/** Celda numérica que guarda al salir (o con Enter) solo si el valor cambió. */
+function CeldaNumero({ valor, guardar, placeholder, ancho = 100 }) {
+  return (
+    <input
+      key={String(valor)} className="celda num" inputMode="decimal" style={{ width: ancho }} placeholder={placeholder}
+      defaultValue={aCampo(valor)}
+      onBlur={(e) => { if (e.target.value !== aCampo(valor)) guardar(aNumero(e.target.value)); }}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+    />
+  );
+}
+
+async function ejecutar(promesa, recargar) {
+  try {
+    const r = await promesa;
+    if (r.error) throw r.error;
+    await recargar();
+  } catch (e) {
+    alert(`No se pudo guardar: ${mensajeError(e)}`);
+  }
+}
+
 const COLS_CM = [['neto_dia', 'Offshore'], ['cm_overlap', 'Overlap'], ['cm_mob_demob', 'Mob / Demob']];
 
-/** Lo que cobra cada Company Man por día, en USD. Una fila por persona, un valor por concepto. */
-function TarifasCompanyMan({ ctx }) {
-  const fila = (persona) => (ctx.parametros ?? []).filter((x) => x.persona_id === persona.id).sort((x, y) => x.vigente_desde.localeCompare(y.vigente_desde)).at(-1) ?? null;
+/** Personal del proyecto y lo que cobra cada uno por día (USD), en una sola tabla. */
+function PersonalYTarifas({ ctx }) {
+  const tarifa = (p) => (ctx.parametros ?? []).filter((x) => x.persona_id === p.id).sort((x, y) => x.vigente_desde.localeCompare(y.vigente_desde)).at(-1) ?? null;
   const valor = (f, k) => (f?.[k] != null ? Number(f[k]) : f?.neto_dia != null ? Number(f.neto_dia) : null);
-  async function guardar(persona, k, texto) {
-    const f = fila(persona);
-    const v = aNumero(texto);
-    if (v == null || v === valor(f, k)) return;
+  const recargarTodo = async () => { await ctx.recargar('personal'); await ctx.recargar('parametros'); };
+  const persona = (p, cambio) => ejecutar(supabase.from('op_personal').update(cambio).eq('id', p.id), () => ctx.recargar('personal'));
+  function guardarTarifa(p, k, v) {
+    if (v == null && k === 'neto_dia') return;
+    const f = tarifa(p);
+    return ejecutar(
+      f ? supabase.from('op_parametros_pago').update({ [k]: v }).eq('id', f.id)
+        : supabase.from('op_parametros_pago').insert({ proyecto_id: ctx.proyecto.id, persona_id: p.id, vigente_desde: '2000-01-01', [k]: v }),
+      () => ctx.recargar('parametros'),
+    );
+  }
+  async function agregar() {
+    const nombre = window.prompt('Nombre del Company Man:');
+    if (!nombre?.trim()) return;
+    await ejecutar(supabase.from('op_personal').insert({ proyecto_id: ctx.proyecto.id, nombre: nombre.trim(), categoria: 'local', orden: ctx.personal.length + 1, activo: true }), recargarTodo);
+  }
+  async function borrar(p) {
+    if (!window.confirm(`¿Borrar a ${p.nombre}?`)) return;
     try {
-      const r = f
-        ? await supabase.from('op_parametros_pago').update({ [k]: v }).eq('id', f.id)
-        : await supabase.from('op_parametros_pago').insert({ proyecto_id: ctx.proyecto.id, persona_id: persona.id, vigente_desde: '2000-01-01', [k]: v });
+      const r = await supabase.from('op_personal').delete().eq('id', p.id);
       if (r.error) throw r.error;
-      await ctx.recargar('parametros');
-    } catch (e) {
-      alert(`No se pudo guardar: ${mensajeError(e)}`);
+      await recargarTodo();
+    } catch {
+      alert('No se puede borrar: tiene días cargados. Destildá "Activo".');
     }
   }
   return (
     <section>
-      <h3>Tarifa Company Man (USD por día)</h3>
+      <h3>Company Man</h3>
+      <div className="tabla-scroll">
+        <table className="tabla tarifas-cm">
+          <thead>
+            <tr>
+              <th>Nombre</th><th>Categoría</th><th>CUIT o ID</th><th>Condición fiscal</th>
+              {COLS_CM.map(([k, n]) => <th key={k} className="num">{n} USD</th>)}
+              <th>Activo</th><th />
+            </tr>
+          </thead>
+          <tbody>
+            {ctx.personal.map((p) => {
+              const f = tarifa(p);
+              return (
+                <tr key={p.id}>
+                  <td><input key={p.nombre} className="celda" style={{ width: 200 }} defaultValue={p.nombre} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== p.nombre && persona(p, { nombre: e.target.value.trim() })} /></td>
+                  <td><select value={p.categoria} onChange={(e) => persona(p, { categoria: e.target.value })}>{CATEGORIAS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></td>
+                  <td><input key={p.identificacion} className="celda" style={{ width: 130 }} defaultValue={p.identificacion ?? ''} onBlur={(e) => e.target.value.trim() !== (p.identificacion ?? '') && persona(p, { identificacion: e.target.value.trim() })} /></td>
+                  <td><select value={p.condicion_fiscal ?? ''} onChange={(e) => persona(p, { condicion_fiscal: e.target.value || null })}>{CONDICION.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></td>
+                  {COLS_CM.map(([k]) => <td key={k} className="num"><CeldaNumero valor={valor(f, k)} guardar={(v) => guardarTarifa(p, k, v)} ancho={90} /></td>)}
+                  <td><input type="checkbox" checked={p.activo !== false} onChange={(e) => persona(p, { activo: e.target.checked })} /></td>
+                  <td><button type="button" className="chico terciario rojo" onClick={() => borrar(p)}>Borrar</button></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="fila-botones"><button type="button" className="secundario" onClick={agregar}>+ Company Man</button></div>
+    </section>
+  );
+}
+
+/** Lo que se le cobra al cliente por día (USD sin IVA): conceptos en filas, Local / Extranjero en columnas. */
+function TarifasCliente({ ctx }) {
+  const actual = (c, cat) => tarifaVigente(ctx.tarifas, c, cat, '9999-12-31');
+  function guardar(c, nc, cat, ncat, v) {
+    const t = actual(c, cat);
+    return ejecutar(
+      t ? supabase.from('op_tarifas').update({ tarifa: v }).eq('id', t.id)
+        : supabase.from('op_tarifas').insert({ proyecto_id: ctx.proyecto.id, concepto: c, categoria: cat, etiqueta: `${nc} ${ncat}`, tarifa: v, vigente_desde: ctx.proyecto.fecha_inicio ?? ctx.hoy, orden: ctx.tarifas.length + 1, siempre_visible: c !== 'standby' }),
+      () => ctx.recargar('tarifas'),
+    );
+  }
+  return (
+    <section>
+      <h3>Tarifa al cliente (USD por día, sin IVA)</h3>
       <table className="tabla tarifas-cm">
-        <thead><tr><th>Company Man</th>{COLS_CM.map(([k, n]) => <th key={k} className="num">{n}</th>)}</tr></thead>
+        <thead><tr><th>Concepto</th>{CATEGORIAS.map(([cat, n]) => <th key={cat} className="num">{n}</th>)}</tr></thead>
         <tbody>
-          {ctx.personal.map((p) => {
-            const f = fila(p);
-            return (
-              <tr key={p.id}>
-                <td>{p.nombre}</td>
-                {COLS_CM.map(([k]) => (
-                  <td key={k} className="num">
-                    <input
-                      key={`${f?.id}-${valor(f, k)}`} className="celda num" inputMode="decimal"
-                      defaultValue={valor(f, k) == null ? '' : String(valor(f, k)).replace('.', ',')}
-                      onBlur={(e) => guardar(p, k, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-                    />
-                  </td>
-                ))}
-              </tr>
-            );
-          })}
+          {CONCEPTOS.map(([c, nc]) => (
+            <tr key={c}>
+              <td>{nc}</td>
+              {CATEGORIAS.map(([cat, ncat]) => (
+                <td key={cat} className="num">
+                  <CeldaNumero valor={actual(c, cat)?.tarifa} placeholder={c === 'standby' ? 'según ocurrencia' : ''} guardar={(v) => guardar(c, nc, cat, ncat, v)} ancho={130} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/** Lo que cobra Aequora por día y el gross-up de los extranjeros. */
+function AequoraGrossup({ ctx }) {
+  const g = (ctx.parametros ?? []).filter((x) => !x.persona_id).sort((x, y) => x.vigente_desde.localeCompare(y.vigente_desde)).at(-1) ?? null;
+  const guardar = (cambio) => ejecutar(
+    g ? supabase.from('op_parametros_pago').update(cambio).eq('id', g.id)
+      : supabase.from('op_parametros_pago').insert({ proyecto_id: ctx.proyecto.id, vigente_desde: '2000-01-01', ...cambio }),
+    () => ctx.recargar('parametros'),
+  );
+  const cols = [['aequora_dia_offshore', 'Offshore'], ['aequora_dia_overlap', 'Overlap'], ['aequora_dia_mob_demob', 'Mob / Demob']];
+  return (
+    <section>
+      <h3>Aequora (USD por día) y gross-up</h3>
+      <table className="tabla tarifas-cm">
+        <thead><tr>{cols.map(([k, n]) => <th key={k} className="num">{n}</th>)}<th className="num">Gross-up extranjero %</th></tr></thead>
+        <tbody>
+          <tr>
+            {cols.map(([k]) => <td key={k} className="num"><CeldaNumero valor={g?.[k]} guardar={(v) => guardar({ [k]: v })} /></td>)}
+            <td className="num"><CeldaNumero valor={g?.grossup_extranjero == null ? null : Number(g.grossup_extranjero) * 100} guardar={(v) => guardar({ grossup_extranjero: v == null ? 0 : v / 100 })} /></td>
+          </tr>
         </tbody>
       </table>
     </section>
@@ -376,8 +476,6 @@ function TarifasCompanyMan({ ctx }) {
 }
 
 export default function Configuracion({ ctx }) {
-  const pid = ctx.proyecto.id;
-  const hoyIso = ctx.hoy;
   return (
     <>
       <Tarifario ctx={ctx} />
@@ -387,61 +485,9 @@ export default function Configuracion({ ctx }) {
       <Pedido ctx={ctx} />
       <Xubio ctx={ctx} />
 
-      <section>
-        <h3>Personal</h3>
-        <TablaEditable
-          tabla="op_personal" filas={ctx.personal} alGuardar={() => ctx.recargar('personal')} textoNueva="+ Persona" borrable
-          nueva={{ proyecto_id: pid, orden: ctx.personal.length + 1, activo: true }}
-          columnas={[
-            { k: 'nombre', nombre: 'Nombre', tipo: 'texto', requerido: true, ancho: 220 },
-            { k: 'categoria', nombre: 'Categoría', tipo: 'select', opciones: CATEGORIAS, requerido: true },
-            { k: 'identificacion', nombre: 'CUIT o ID', tipo: 'texto', ancho: 140 },
-            { k: 'condicion_fiscal', nombre: 'Condición fiscal', tipo: 'select', opciones: CONDICION },
-            { k: 'orden', nombre: 'Orden', tipo: 'numero', ancho: 50 },
-            { k: 'activo', nombre: 'Activo', tipo: 'bool' },
-          ]}
-        />
-        <p className="ayuda">Una persona con movimientos no se puede borrar: desactivala.</p>
-      </section>
-
-      <section>
-        <h3>Tarifas al cliente (USD/día sin IVA)</h3>
-        <TablaEditable
-          tabla="op_tarifas" filas={ctx.tarifas} alGuardar={() => ctx.recargar('tarifas')} textoNueva="+ Tarifa o nueva vigencia" borrable
-          nueva={{ proyecto_id: pid, orden: ctx.tarifas.length + 1, unidad: 'DIA', siempre_visible: true, vigente_desde: hoyIso }}
-          columnas={[
-            { k: 'etiqueta', nombre: 'Concepto en el certificado', tipo: 'texto', requerido: true, ancho: 240 },
-            { k: 'concepto', nombre: 'Tipo', tipo: 'select', opciones: CONCEPTOS, requerido: true },
-            { k: 'categoria', nombre: 'Categoría', tipo: 'select', opciones: CATEGORIAS, requerido: true },
-            { k: 'detalle', nombre: 'Nombre en el Anexo', tipo: 'texto', ancho: 220 },
-            { k: 'tarifa', nombre: 'Tarifa', tipo: 'numero', placeholder: 'según ocurrencia' },
-            { k: 'vigente_desde', nombre: 'Vigente desde', tipo: 'fecha', requerido: true },
-            { k: 'orden', nombre: 'Orden', tipo: 'numero', ancho: 50 },
-            { k: 'siempre_visible', nombre: 'Siempre en el certificado', tipo: 'bool' },
-          ]}
-        />
-        <p className="ayuda">Para cambiar una tarifa desde una fecha, agregá una fila con el mismo tipo y categoría y la nueva "vigente desde": los días anteriores siguen con la tarifa vieja. Tarifa vacía = según ocurrencia (se carga en cada movimiento de standby).</p>
-      </section>
-
-      <TarifasCompanyMan ctx={ctx} />
-
-      <section>
-        <h3>Aequora y gross-up</h3>
-        <TablaEditable
-          tabla="op_parametros_pago" filas={(ctx.parametros ?? []).filter((x) => !x.persona_id)} alGuardar={() => ctx.recargar('parametros')} textoNueva="+ Nueva vigencia"
-          nueva={{ proyecto_id: pid, vigente_desde: hoyIso }}
-          columnas={[
-            { k: 'vigente_desde', nombre: 'Vigente desde', tipo: 'fecha', requerido: true },
-            { k: 'aequora_dia_offshore', nombre: 'Aequora Offshore', tipo: 'numero' },
-            { k: 'aequora_dia_overlap', nombre: 'Aequora Overlap', tipo: 'numero' },
-            { k: 'aequora_dia_mob_demob', nombre: 'Aequora Mob/Demob', tipo: 'numero' },
-            { k: 'aequora_dia_standby', nombre: 'Aequora Standby', tipo: 'numero' },
-            { k: 'grossup_extranjero', nombre: 'Gross-up extranjero', tipo: 'numero', placeholder: '0,417599' },
-            { k: 'notas', nombre: 'Notas', tipo: 'texto', ancho: 220 },
-          ]}
-        />
-        <p className="ayuda">Aequora = lo que cobra Aequora por día en total: TM le paga al Company Man y a Aequora la diferencia. El gross-up va como fracción (0,417599 = 41,7599 %) y es un costo adicional de TM por los extranjeros.</p>
-      </section>
+      <PersonalYTarifas ctx={ctx} />
+      <TarifasCliente ctx={ctx} />
+      <AequoraGrossup ctx={ctx} />
     </>
   );
 }
