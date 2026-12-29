@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
 import { fecha, mensajeError, monto, pct, tc as fTc } from '../lib/formato.js';
 import { ITEMS, totalesReembolsables } from '../lib/calculo/reembolsables.js';
@@ -23,7 +23,23 @@ const plural = (n, s) => `${n} ${s}${n === 1 ? '' : 's'}`;
 export default function Gastos({ ctx }) {
   const [editando, setEditando] = useState(null); // { tipo: 'r' | 'c', fila }
   const [ocupado, setOcupado] = useState(null);
+  const formulario = useRef(null);
+  const filaEditada = useRef(null);
   const [vista, setVista] = useState('persona'); // 'persona' | 'fecha'
+
+  // El formulario está arriba de la lista: al editar una fila de más abajo hay que llevar la pantalla hasta él, y al cerrarlo volver a la fila.
+  useEffect(() => {
+    if (editando) formulario.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else if (filaEditada.current) {
+      if (filaEditada.current.isConnected) filaEditada.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      filaEditada.current = null;
+    }
+  }, [editando]);
+  const editar = (tipo, fila) => (e) => {
+    filaEditada.current = e.currentTarget.closest('tr');
+    setEditando({ tipo, fila: { ...fila } });
+  };
+
   const certs = useMemo(() => new Map(ctx.certificados.map((c) => [c.id, c])), [ctx.certificados]);
   const nombres = useMemo(() => new Map(ctx.personal.map((p) => [p.id, p.nombre])), [ctx.personal]);
   const filas = useMemo(() => filasResumen(ctx, ctx.hoy), [ctx]);
@@ -127,7 +143,7 @@ export default function Gastos({ ctx }) {
           </td>
           <td className="acciones">
             {ctx.editor && !congelado(r) && <>
-              <button className="terciario chico" onClick={() => setEditando({ tipo: 'r', fila: { ...r } })}>Editar</button>
+              <button className="terciario chico" onClick={editar('r', r)}>Editar</button>
               {!r.certificado_id && <button className="terciario chico" disabled={!!ocupado} onClick={() => aCosto(r)}>→ Costo interno</button>}
               <button className="terciario chico peligro" disabled={!!ocupado} onClick={() => borrar('r', r)}>Borrar</button>
             </>}
@@ -154,7 +170,7 @@ export default function Gastos({ ctx }) {
           </td>
           <td className="acciones">
             {ctx.editor && <>
-              <button className="terciario chico" onClick={() => setEditando({ tipo: 'c', fila: { ...c } })}>Editar</button>
+              <button className="terciario chico" onClick={editar('c', c)}>Editar</button>
               {c.moneda === 'ARS' && <button className="terciario chico" disabled={!!ocupado} onClick={() => aReembolsable(c)}>→ Reembolsable</button>}
               <button className="terciario chico peligro" disabled={!!ocupado} onClick={() => borrar('c', c)}>Borrar</button>
             </>}
@@ -239,8 +255,10 @@ export default function Gastos({ ctx }) {
           </div>
         )}
       </div>
-      {editando?.tipo === 'r' && <FormReembolsable key={editando.fila.id ?? 'nuevo-r'} ctx={ctx} inicial={editando.fila} alCerrar={() => setEditando(null)} />}
-      {editando?.tipo === 'c' && <FormCosto key={editando.fila.id ?? 'nuevo-c'} ctx={ctx} inicial={editando.fila} alCerrar={() => setEditando(null)} />}
+      <div ref={formulario}>
+        {editando?.tipo === 'r' && <FormReembolsable key={editando.fila.id ?? 'nuevo-r'} ctx={ctx} inicial={editando.fila} alCerrar={() => setEditando(null)} />}
+        {editando?.tipo === 'c' && <FormCosto key={editando.fila.id ?? 'nuevo-c'} ctx={ctx} inicial={editando.fila} alCerrar={() => setEditando(null)} />}
+      </div>
 
       {!todos.length ? <div className="vacio">Todavía no hay gastos cargados.</div> : (
         <>
