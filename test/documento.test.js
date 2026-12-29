@@ -76,3 +76,52 @@ test('Excel y PDF se generan con fórmulas y hojas esperadas', async () => {
   assert.ok(bytes.length > 1000);
   assert.equal(avisos.length, 1);
 });
+
+test('PDF: un comprobante encriptado (como las facturas de ARCA) sale legible, no en blanco', async () => {
+  const { PDFDocument, StandardFonts, decodePDFRawStream } = await import('@cantoo/pdf-lib');
+  const factura = await PDFDocument.create();
+  factura.addPage([595, 842]).drawText('FACTURA', { x: 50, y: 700, size: 20, font: await factura.embedFont(StandardFonts.Helvetica) });
+  factura.encrypt({ userPassword: '', ownerPassword: 'otra', permissions: { modifying: false, copying: false } });
+  const bytes = await factura.save({ useObjectStreams: false });
+  await assert.rejects(PDFDocument.load(bytes), /encrypted/i);
+
+  const reemb = reembolsables.map((r) => ({ ...r }));
+  const c = certificar({ movimientos, personal, tarifas, reembolsables: reemb, feePct: 0.1, desde: '2030-05-01', hasta: '2030-05-31' });
+  const s = guardar(c, 1, [], [], reemb);
+  const d = documentoCertificado({ proyecto, certificado: s.certificados[0], certificados: s.certificados, items: s.items, tarifas });
+  const sin = await PDFDocument.load((await pdfCertificado(d)).bytes);
+  const res = await pdfCertificado(d, { comprobantes: [{ etiqueta: 'Prov 1 FC A 1-1', tipo: 'pdf', bytes }] });
+  assert.deepEqual(res.avisos, []);
+  const pdf = await PDFDocument.load(res.bytes);
+  assert.equal(pdf.getPageCount(), sin.getPageCount() + 1);
+  const contenido = pdf.getPages().at(-1).node.Contents();
+  const texto = contenido.asArray().map((ref) => Buffer.from(decodePDFRawStream(pdf.context.lookup(ref)).decode()).toString('latin1')).join('\n');
+  assert.ok(texto.includes(Buffer.from('FACTURA').toString('hex').toUpperCase()), 'el contenido de la factura tiene que poder leerse');
+});
+
+test('PDF: de una factura en tres copias va solo el original; una copia distinta no se saca', async () => {
+  const { PDFDocument, StandardFonts, PDFOperator, PDFOperatorNames, PDFString, beginText, endText, setFontAndSize, moveText } = await import('@cantoo/pdf-lib');
+  const armar = async (paginas) => {
+    const f = await PDFDocument.create();
+    const fuente = await f.embedFont(StandardFonts.Helvetica);
+    for (const textos of paginas) {
+      const pg = f.addPage([595, 842]);
+      const nombre = pg.node.newFontDictionary('F1', fuente.ref);
+      pg.pushOperators(beginText(), setFontAndSize(nombre, 12), moveText(50, 700), ...textos.map((t) => PDFOperator.of(PDFOperatorNames.ShowText, [PDFString.of(t)])), endText());
+    }
+    return f.save();
+  };
+  const reemb = reembolsables.map((r) => ({ ...r }));
+  const c = certificar({ movimientos, personal, tarifas, reembolsables: reemb, feePct: 0.1, desde: '2030-05-01', hasta: '2030-05-31' });
+  const s = guardar(c, 1, [], [], reemb);
+  const d = documentoCertificado({ proyecto, certificado: s.certificados[0], certificados: s.certificados, items: s.items, tarifas });
+  const hojas = async (paginas) => {
+    const { bytes, avisos } = await pdfCertificado(d, { comprobantes: [{ etiqueta: 'x', tipo: 'pdf', bytes: await armar(paginas) }] });
+    assert.deepEqual(avisos, []);
+    return (await PDFDocument.load(bytes)).getPageCount() - 3;
+  };
+  assert.equal(await hojas([['ORIGINAL', 'Total 10'], ['DUPLICADO', 'Total 10'], ['TRIPLICADO', 'Total 10']]), 1);
+  assert.equal(await hojas([['ORIGINAL', 'Total 10'], ['DUPLICADO', 'Total 99']]), 2);
+  assert.equal(await hojas([['DUPLICADO', 'Total 10']]), 1);
+  assert.equal(await hojas([['Total 10'], ['Total 10']]), 2);
+});

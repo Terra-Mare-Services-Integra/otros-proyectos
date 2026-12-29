@@ -1,5 +1,5 @@
 // PDF del certificado: Resumen (con la firma del apoderado), Detalle de cantidades y Reembolsables, y a continuación
-// los comprobantes en el orden de la tabla. Se arma en el navegador con pdf-lib (sin servidor).
+// los comprobantes en el orden de la tabla. Se arma en el navegador con @cantoo/pdf-lib (sin servidor).
 import { monto, fecha } from '../formato.js';
 
 const A4 = [841.89, 595.28]; // apaisado
@@ -14,13 +14,37 @@ const limpiar = (s) => String(s ?? '')
   .replace(/→/g, '->').replace(/≠/g, '<>').replace(/[\u2009\u202f]/g, ' ')
   .replace(/[^\x20-\x7e\xa0-\xff]/g, (c) => (WIN_ANSI_EXTRA.includes(c) ? c : '?'));
 
+// Textos de una página en orden, tal como están escritos en su contenido; null si no se puede leer.
+function textosDePagina(origen, pagina, decodificar) {
+  try {
+    const c = pagina.node.Contents();
+    const partes = c?.asArray ? c.asArray().map((ref) => origen.context.lookup(ref)) : [c];
+    const contenido = partes.map((p) => new TextDecoder('latin1').decode(decodificar(p).decode())).join('\n');
+    return [...contenido.matchAll(/\(((?:\\.|[^\\)])*)\)\s*Tj/g)].map((m) => m[1]);
+  } catch { return null; }
+}
+
+/** Índices de las páginas a adjuntar: saltea DUPLICADO y TRIPLICADO solo si repiten, texto por texto, una página ORIGINAL. */
+function paginasSinCopias(origen, decodificar) {
+  const originales = new Set();
+  return origen.getPages().flatMap((pagina, i) => {
+    const textos = textosDePagina(origen, pagina, decodificar);
+    const rotulo = textos?.find((t) => /^(ORIGINAL|DUPLICADO|TRIPLICADO)$/.test(t));
+    if (!rotulo) return [i];
+    const resto = JSON.stringify(textos.filter((t) => t !== rotulo));
+    if (rotulo === 'ORIGINAL') originales.add(resto);
+    else if (originales.has(resto)) return [];
+    return [i];
+  });
+}
+
 /**
  * Genera el PDF. `doc` = documentoCertificado().
  * `archivos` = { firma, logo: { bytes, tipo: 'png'|'jpg' }, comprobantes: [{ etiqueta, bytes, tipo: 'pdf'|'png'|'jpg' }] }.
  * Devuelve { bytes, avisos } (avisos = comprobantes que no se pudieron adjuntar).
  */
 export async function pdfCertificado(doc, archivos = {}) {
-  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+  const { PDFDocument, StandardFonts, rgb, decodePDFRawStream } = await import('@cantoo/pdf-lib');
   const pdf = await PDFDocument.create();
   pdf.setTitle(limpiar(`Certificado N.º ${doc.numero} - ${doc.periodo}`));
   pdf.setAuthor(limpiar(doc.emisor));
@@ -228,8 +252,10 @@ export async function pdfCertificado(doc, archivos = {}) {
     const pie = `Comprobante ${i + 1} de ${comprobantes.length} · ${comp.etiqueta}`;
     try {
       if (comp.tipo === 'pdf') {
-        const origen = await PDFDocument.load(comp.bytes, { ignoreEncryption: true });
-        const paginas = await pdf.copyPages(origen, origen.getPageIndices());
+        // Las facturas de ARCA vienen encriptadas (sin contraseña para abrirlas): con password '' se desencriptan al leer.
+        // Con ignoreEncryption se copiaban sin desencriptar y las hojas salían en blanco.
+        const origen = await PDFDocument.load(comp.bytes, { password: '' });
+        const paginas = await pdf.copyPages(origen, paginasSinCopias(origen, decodePDFRawStream));
         for (const pg of paginas) {
           pdf.addPage(pg);
           escribir(pg, pie, 12, 6, { t: 6.5, c: GRIS });

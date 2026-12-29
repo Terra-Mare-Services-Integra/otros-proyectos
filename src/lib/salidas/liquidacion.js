@@ -1,5 +1,5 @@
 // Proforma de la liquidación de un Company Man: lo que tiene que facturarle a Terra Mare por el período.
-// Se arma en el navegador con pdf-lib, A4 vertical, con los mismos datos que el recibo de la pantalla.
+// Se arma en el navegador con @cantoo/pdf-lib, A4 vertical, con los mismos datos que el recibo de la pantalla.
 import { monto, fecha } from '../formato.js';
 
 const A4 = [595.28, 841.89];
@@ -23,7 +23,7 @@ const limpiar = (s) => String(s ?? '')
  * Devuelve los bytes del PDF.
  */
 export async function pdfLiquidacion(l) {
-  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+  const { PDFDocument, StandardFonts, rgb } = await import('@cantoo/pdf-lib');
   const pdf = await PDFDocument.create();
   pdf.setTitle(limpiar(`Proforma ${l.nombre} ${fecha(l.desde)} al ${fecha(l.hasta)}`));
   pdf.setAuthor(limpiar(l.emisor));
