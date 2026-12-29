@@ -5,12 +5,15 @@ import { ITEMS, totalesReembolsables } from '../lib/calculo/reembolsables.js';
 import { EMPRESAS, aTrasladar, claveDeCosto } from '../lib/calculo/repartija.js';
 import { ESTADO_NOMBRE } from '../lib/calculo/seguimiento.js';
 import { filasResumen } from '../lib/proyecto.js';
+import { COLUMNAS, gastosPorPersona } from '../lib/calculo/porPersona.js';
 import { sumar } from '../lib/calculo/fechas.js';
 import { abrir, borrarArchivo } from '../lib/archivos.js';
 import { FormReembolsable, SubirPdf } from './Reembolsables.jsx';
 import { FormCosto } from './Costos.jsx';
 
 const PROXIMO = 'proximo';
+const COLUMNA_NOMBRE = { ...ITEMS, interno: 'Costos internos' };
+const plural = (n, s) => `${n} ${s}${n === 1 ? '' : 's'}`;
 
 /**
  * Reembolsables y costos internos juntos, en un bucket por certificado.
@@ -20,6 +23,7 @@ const PROXIMO = 'proximo';
 export default function Gastos({ ctx }) {
   const [editando, setEditando] = useState(null); // { tipo: 'r' | 'c', fila }
   const [ocupado, setOcupado] = useState(null);
+  const [vista, setVista] = useState('persona'); // 'persona' | 'fecha'
   const certs = useMemo(() => new Map(ctx.certificados.map((c) => [c.id, c])), [ctx.certificados]);
   const nombres = useMemo(() => new Map(ctx.personal.map((p) => [p.id, p.nombre])), [ctx.personal]);
   const filas = useMemo(() => filasResumen(ctx, ctx.hoy), [ctx]);
@@ -98,6 +102,131 @@ export default function Gastos({ ctx }) {
     return c ? <>N.º {c.numero}<div className="ayuda">{ESTADO_NOMBRE[c.estado]}</div></> : <span className="chip alerta">Sin certificar</span>;
   };
 
+  /** Fila de un comprobante. `nota` va debajo del concepto (solo en la vista por persona). */
+  const filaGasto = ({ tipo, x }, nota = null) => {
+    const r = x; const c = x;
+    return tipo === 'r' ? (
+        <tr key={`r${r.id}`}>
+          <td>{fecha(r.fecha)}</td>
+          <td>{certVmos(r)}</td>
+          <td><span className="chip">Reembolsable {r.item}</span><div className="ayuda">{ITEMS[r.item]}</div></td>
+          <td>{r.proveedor}<div className="ayuda mono">{r.tipo_comprobante} {r.numero}</div></td>
+          <td className="una-linea">{r.concepto}{(r.personas ?? []).length > 0 && <div className="ayuda">{r.personas.map((id) => nombres.get(id) ?? '?').join(' / ')}</div>}{nota}</td>
+          <td className="num">ARS {monto(r.neto_ars)}</td>
+          <td className="num">{fTc(r.tc)}</td>
+          <td className="num fuerte">{monto(r.importe_usd)}</td>
+          <td>
+            {ctx.editor
+              ? <select value={r.pagado_por ?? 'tm'} disabled={!!ocupado} onChange={(e) => cambiarPagador(r, e.target.value)}>{Object.entries(EMPRESAS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
+              : EMPRESAS[r.pagado_por ?? 'tm']}
+          </td>
+          <td>Cliente (se factura){r.pagado_por === 'aequora' && <div className="ayuda">TM se lo devuelve a Aequora</div>}</td>
+          <td className="adjuntos">
+            {r.archivo_ruta ? <button className="enlace" onClick={() => abrir(r.archivo_ruta)}>📎 Ver</button> : <span className="rojo ayuda">Falta</span>}
+            {ctx.editor && <SubirPdf ctx={ctx} r={r} />}
+          </td>
+          <td className="acciones">
+            {ctx.editor && !congelado(r) && <>
+              <button className="terciario chico" onClick={() => setEditando({ tipo: 'r', fila: { ...r } })}>Editar</button>
+              {!r.certificado_id && <button className="terciario chico" disabled={!!ocupado} onClick={() => aCosto(r)}>→ Costo interno</button>}
+              <button className="terciario chico peligro" disabled={!!ocupado} onClick={() => borrar('r', r)}>Borrar</button>
+            </>}
+          </td>
+        </tr>
+    ) : (
+        <tr key={`c${c.id}`}>
+          <td>{fecha(c.fecha)}</td>
+          <td className="ayuda">—</td>
+          <td><span className="chip alerta">Costo interno</span></td>
+          <td>{c.proveedor}<div className="ayuda mono">{c.comprobante}</div></td>
+          <td className="una-linea">{c.concepto}{c.notas && <div className="ayuda">{c.notas}</div>}{nota}</td>
+          <td className="num">{c.moneda} {monto(c.importe)}</td>
+          <td className="num">{c.moneda === 'ARS' ? fTc(c.tc) : ''}</td>
+          <td className="num fuerte">{monto(c.importe_usd)}</td>
+          <td>{EMPRESAS[c.pagado_por]}</td>
+          <td>
+            {EMPRESAS[c.a_cargo_de]}
+            {c.pagado_por !== c.a_cargo_de && <div className="ayuda">{c.pagado_por === 'tm' ? 'se le descuenta a Aequora' : 'se le suma a Aequora'}: {monto(aTrasladar(c))}{Number(c.recargo_pct) > 0 ? ` (+${pct(c.recargo_pct)})` : ''}</div>}
+          </td>
+          <td className="adjuntos">
+            {c.archivo_ruta ? <button className="enlace" onClick={() => abrir(c.archivo_ruta)}>📎 Ver</button> : ''}
+            {ctx.editor && <SubirPdf ctx={ctx} r={c} tabla="op_costos" carpeta="costos" recargar="costos" />}
+          </td>
+          <td className="acciones">
+            {ctx.editor && <>
+              <button className="terciario chico" onClick={() => setEditando({ tipo: 'c', fila: { ...c } })}>Editar</button>
+              {c.moneda === 'ARS' && <button className="terciario chico" disabled={!!ocupado} onClick={() => aReembolsable(c)}>→ Reembolsable</button>}
+              <button className="terciario chico peligro" disabled={!!ocupado} onClick={() => borrar('c', c)}>Borrar</button>
+            </>}
+          </td>
+        </tr>
+    );
+  };
+
+  const tablaGastos = (contenido) => (
+    <div className="tabla-scroll">
+      <table className="tabla">
+        <thead>
+          <tr>
+            <th>Fecha</th><th>Certificado VMOS</th><th>Clasificación</th><th>Proveedor / comprobante</th><th>Concepto</th>
+            <th className="num">Neto</th><th className="num">TC</th><th className="num">USD</th>
+            <th>Lo pagó</th><th>Le corresponde a</th><th>PDF</th><th />
+          </tr>
+        </thead>
+        <tbody>{contenido}</tbody>
+      </table>
+    </div>
+  );
+
+  const notaPersona = (g, personaId) => {
+    const otras = personaId ? g.ids.filter((id) => id !== personaId) : [];
+    if (otras.length) return <div className="ayuda alerta-texto">Compartido con {otras.map((id) => nombres.get(id)).join(' y ')}: no suma en este subtotal</div>;
+    return g.deducida ? <div className="ayuda">Persona según el concepto</div> : null;
+  };
+
+  const porPersona = () => {
+    const g = gastosPorPersona(todos, ctx.personal);
+    const cols = COLUMNAS.filter((k) => k !== 'interno' || ctx.editor);
+    const celda = (c, comp) => (
+      <>
+        {c.cantidad ? monto(c.usd) : comp?.cantidad ? '' : <span className="ayuda">—</span>}
+        {c.cantidad > 0 && <div className="ayuda">{plural(c.cantidad, 'comprobante')}</div>}
+        {comp?.cantidad > 0 && <div className="ayuda alerta-texto">+ {plural(comp.cantidad, 'compartido')}</div>}
+      </>
+    );
+    const filaCuadro = (clave, nombre, x, comp, clase) => (
+      <tr key={clave} className={clase}>
+        <td>{nombre}</td>
+        {cols.map((k) => <td key={k} className="num">{celda(x.columnas[k], comp?.[k])}</td>)}
+        <td className="num fuerte">{monto(x.usd)}</td>
+      </tr>
+    );
+    const grupo = (clave, titulo, lista, x, personaId) => (
+      <div className="grupo-reemb" key={clave}>
+        <h3>{titulo} <span className="ayuda">USD {monto(x.usd)} · {plural(x.gastos.length, 'comprobante')}{lista.length > x.gastos.length ? ` + ${plural(lista.length - x.gastos.length, 'compartido')}` : ''}</span></h3>
+        {lista.length ? tablaGastos(lista.map((y) => filaGasto(y, notaPersona(y, personaId)))) : <div className="vacio">No tiene gastos cargados.</div>}
+      </div>
+    );
+    return (
+      <>
+        <div className="tabla-scroll">
+          <table className="tabla cuadro-personas">
+            <thead><tr><th>Company Man</th>{cols.map((k) => <th key={k} className="num">{COLUMNA_NOMBRE[k]}</th>)}<th className="num">Total USD</th></tr></thead>
+            <tbody>
+              {g.personas.map((p) => filaCuadro(p.persona.id, p.persona.nombre, p, p.columnasCompartidas))}
+              {g.compartidos.gastos.length > 0 && filaCuadro('compartidos', 'Compartidos entre varias personas', g.compartidos)}
+              {g.sinPersona.gastos.length > 0 && filaCuadro('sin', <span className="alerta-texto">Sin persona asignada</span>, g.sinPersona)}
+              {filaCuadro('total', 'Total del proyecto (sin fee)', g.total, null, 'subtotal')}
+            </tbody>
+          </table>
+        </div>
+        {g.personas.map((p) => grupo(p.persona.id, p.persona.nombre,
+          [...p.gastos, ...p.compartidos].sort((a, b) => a.x.fecha.localeCompare(b.x.fecha)), p, p.persona.id))}
+        {g.sinPersona.gastos.length > 0 && grupo('sin', 'Sin persona asignada', g.sinPersona.gastos, g.sinPersona)}
+      </>
+    );
+  };
+
   return (
     <section>
       <div className="kpis">
@@ -114,78 +243,13 @@ export default function Gastos({ ctx }) {
       {editando?.tipo === 'c' && <FormCosto key={editando.fila.id ?? 'nuevo-c'} ctx={ctx} inicial={editando.fila} alCerrar={() => setEditando(null)} />}
 
       {!todos.length ? <div className="vacio">Todavía no hay gastos cargados.</div> : (
-        <div className="tabla-scroll">
-          <table className="tabla">
-            <thead>
-              <tr>
-                <th>Fecha</th><th>Certificado VMOS</th><th>Clasificación</th><th>Proveedor / comprobante</th><th>Concepto</th>
-                <th className="num">Neto</th><th className="num">TC</th><th className="num">USD</th>
-                <th>Lo pagó</th><th>Le corresponde a</th><th>PDF</th><th />
-              </tr>
-            </thead>
-            <tbody>
-              {todos.map(({ tipo, x }) => {
-                const r = x; const c = x;
-                return tipo === 'r' ? (
-                      <tr key={`r${r.id}`}>
-                        <td>{fecha(r.fecha)}</td>
-                        <td>{certVmos(r)}</td>
-                        <td><span className="chip">Reembolsable {r.item}</span><div className="ayuda">{ITEMS[r.item]}</div></td>
-                        <td>{r.proveedor}<div className="ayuda mono">{r.tipo_comprobante} {r.numero}</div></td>
-                        <td className="una-linea">{r.concepto}{(r.personas ?? []).length > 0 && <div className="ayuda">{r.personas.map((id) => nombres.get(id) ?? '?').join(' / ')}</div>}</td>
-                        <td className="num">ARS {monto(r.neto_ars)}</td>
-                        <td className="num">{fTc(r.tc)}</td>
-                        <td className="num fuerte">{monto(r.importe_usd)}</td>
-                        <td>
-                          {ctx.editor
-                            ? <select value={r.pagado_por ?? 'tm'} disabled={!!ocupado} onChange={(e) => cambiarPagador(r, e.target.value)}>{Object.entries(EMPRESAS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
-                            : EMPRESAS[r.pagado_por ?? 'tm']}
-                        </td>
-                        <td>Cliente (se factura){r.pagado_por === 'aequora' && <div className="ayuda">TM se lo devuelve a Aequora</div>}</td>
-                        <td className="adjuntos">
-                          {r.archivo_ruta ? <button className="enlace" onClick={() => abrir(r.archivo_ruta)}>📎 Ver</button> : <span className="rojo ayuda">Falta</span>}
-                          {ctx.editor && <SubirPdf ctx={ctx} r={r} />}
-                        </td>
-                        <td className="acciones">
-                          {ctx.editor && !congelado(r) && <>
-                            <button className="terciario chico" onClick={() => setEditando({ tipo: 'r', fila: { ...r } })}>Editar</button>
-                            {!r.certificado_id && <button className="terciario chico" disabled={!!ocupado} onClick={() => aCosto(r)}>→ Costo interno</button>}
-                            <button className="terciario chico peligro" disabled={!!ocupado} onClick={() => borrar('r', r)}>Borrar</button>
-                          </>}
-                        </td>
-                      </tr>
-              ) : (
-                      <tr key={`c${c.id}`}>
-                        <td>{fecha(c.fecha)}</td>
-                        <td className="ayuda">—</td>
-                        <td><span className="chip alerta">Costo interno</span></td>
-                        <td>{c.proveedor}<div className="ayuda mono">{c.comprobante}</div></td>
-                        <td className="una-linea">{c.concepto}{c.notas && <div className="ayuda">{c.notas}</div>}</td>
-                        <td className="num">{c.moneda} {monto(c.importe)}</td>
-                        <td className="num">{c.moneda === 'ARS' ? fTc(c.tc) : ''}</td>
-                        <td className="num fuerte">{monto(c.importe_usd)}</td>
-                        <td>{EMPRESAS[c.pagado_por]}</td>
-                        <td>
-                          {EMPRESAS[c.a_cargo_de]}
-                          {c.pagado_por !== c.a_cargo_de && <div className="ayuda">{c.pagado_por === 'tm' ? 'se le descuenta a Aequora' : 'se le suma a Aequora'}: {monto(aTrasladar(c))}{Number(c.recargo_pct) > 0 ? ` (+${pct(c.recargo_pct)})` : ''}</div>}
-                        </td>
-                        <td className="adjuntos">
-                          {c.archivo_ruta ? <button className="enlace" onClick={() => abrir(c.archivo_ruta)}>📎 Ver</button> : ''}
-                          {ctx.editor && <SubirPdf ctx={ctx} r={c} tabla="op_costos" carpeta="costos" recargar="costos" />}
-                        </td>
-                        <td className="acciones">
-                          {ctx.editor && <>
-                            <button className="terciario chico" onClick={() => setEditando({ tipo: 'c', fila: { ...c } })}>Editar</button>
-                            {c.moneda === 'ARS' && <button className="terciario chico" disabled={!!ocupado} onClick={() => aReembolsable(c)}>→ Reembolsable</button>}
-                            <button className="terciario chico peligro" disabled={!!ocupado} onClick={() => borrar('c', c)}>Borrar</button>
-                          </>}
-                        </td>
-                      </tr>
-              );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <>
+          <div className="selector-vista">
+            <button type="button" className={vista === 'persona' ? 'activa' : ''} onClick={() => setVista('persona')}>Por persona</button>
+            <button type="button" className={vista === 'fecha' ? 'activa' : ''} onClick={() => setVista('fecha')}>Por fecha</button>
+          </div>
+          {vista === 'persona' ? porPersona() : tablaGastos(todos.map((g) => filaGasto(g)))}
+        </>
       )}
       <div className="totales-bucket">
         <span>Reembolsables: <strong>USD {monto(tTodos.usd)}</strong> + fee {pct(feePct)} {monto(tTodos.fee)} = <strong>{monto(tTodos.total)}</strong> a facturar al cliente</span>

@@ -323,3 +323,6 @@ table.tarifas-cm input.celda{ width:110px; }
 .leyenda-curva{ display:flex; align-items:center; gap:8px; font-size:12px; margin-bottom:6px; }
 .leyenda-curva .l-ent, .leyenda-curva .l-sal{ display:inline-block; width:18px; height:3px; background:#2e8b57; }
 .leyenda-curva .l-sal{ background:#c0392b; margin-left:10px; }
+.tabla.cuadro-personas{ width:auto; min-width:min(100%, 860px); }
+.cuadro-personas td{ vertical-align:top; }
+.cuadro-personas td.num .ayuda{ font-family:var(--font-body); }
